@@ -50,6 +50,7 @@ interface RawPost {
 
 interface RawRegistration {
   status: string;
+  isMember?: boolean;
   createdAt?: string;
   volunteerId?: { _id?: string; id?: string; name?: string; username?: string; email?: string; profilePicture?: string };
 }
@@ -67,8 +68,8 @@ export default function DiscussionPage() {
   const [posts, setPosts] = useState<PostWithUser[]>([]);
   const [members, setMembers] = useState<(DiscussionUser & { email?: string; joinDate?: string })[]>([]);
   const [loading, setLoading] = useState(true);
-  // Only an approved registration can download the event's .ics.
-  const [isApprovedMember, setIsApprovedMember] = useState(false);
+  // From GET /events/:id: members download the event's .ics; members and moderators post.
+  const [viewer, setViewer] = useState({ isMember: false, isModerator: false });
   const [isCreatePostOpen, setIsCreatePostOpen] = useState(false);
 
   const [commentsMap, setCommentsMap] = useState<Record<string, CommentWithUser[]>>({});
@@ -143,8 +144,8 @@ export default function DiscussionPage() {
           getEventRegistrations(eventId)
         ]);
 
-        const approvedMembers = (registrationsData?.data || registrationsData || [])
-          .filter((r: RawRegistration) => (r.status === 'approved' || r.status === 'completed') && r.volunteerId)
+        const eventMembers = (registrationsData?.data || registrationsData || [])
+          .filter((r: RawRegistration) => r.isMember && r.volunteerId)
           .map((r: RawRegistration) => ({
             id: r.volunteerId!._id || r.volunteerId!.id,
             name: r.volunteerId!.name,
@@ -154,10 +155,8 @@ export default function DiscussionPage() {
             role: 'volunteer',
             joinDate: r.createdAt
           }));
-        setMembers(approvedMembers);
-        const myId = user?.id || user?._id;
-        setIsApprovedMember(!!myId && (registrationsData?.data || registrationsData || []).some((r: RawRegistration) =>
-          r.status === 'approved' && (r.volunteerId?._id || r.volunteerId?.id) === myId));
+        setMembers(eventMembers);
+        setViewer(eventData?.data?.viewer || eventData?.viewer || { isMember: false, isModerator: false });
 
         const rawEvent = eventData?.data?.event || eventData?.event || eventData;
         const mappedEvent = {
@@ -165,8 +164,8 @@ export default function DiscussionPage() {
           id: rawEvent._id || rawEvent.id,
           date: rawEvent.startAt || rawEvent.date,
           bannerImage: rawEvent.image,
-          membersCount: rawEvent.currentMembers || approvedMembers.length,
-          members: approvedMembers
+          membersCount: rawEvent.currentMembers || eventMembers.length,
+          members: eventMembers
         };
         setEvent(mappedEvent);
 
@@ -328,7 +327,7 @@ export default function DiscussionPage() {
       {pageTitle}
       <EventHeader
         event={{ ...event, members } as unknown as DiscussionEvent}
-        actions={isApprovedMember && eventId && (
+        actions={viewer.isMember && eventId && (
           <Button
             variant="outline"
             size="sm"
@@ -375,7 +374,9 @@ export default function DiscussionPage() {
 
             <TabsContent value="discussion" className="mt-6">
               <div className="space-y-4">
-                <CreatePostTrigger onClick={() => setIsCreatePostOpen(true)} />
+                {(viewer.isMember || viewer.isModerator) && (
+                  <CreatePostTrigger onClick={() => setIsCreatePostOpen(true)} />
+                )}
 
                 {posts.map((post) => (
                   <PostCard

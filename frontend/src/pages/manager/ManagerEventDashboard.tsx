@@ -230,6 +230,7 @@ export const ManagerEventDashboard = () => {
         _id?: string;
         id?: string;
         status: string;
+        isMember?: boolean;
         volunteerId?: { _id?: string; id?: string; name: string; username?: string; email: string };
       }
       registrations.forEach((reg: RawRegistration) => {
@@ -242,7 +243,7 @@ export const ManagerEventDashboard = () => {
             email: reg.volunteerId.email
           };
 
-          if (reg.status === 'approved') {
+          if (reg.isMember) {
             members.push(user);
           } else if (reg.status === 'pending') {
             requests.push(user);
