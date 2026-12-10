@@ -19,7 +19,7 @@ import errorHandler from '../middlewares/error.middleware.ts';
 import { MAX_OTP_ATTEMPTS, resetPasswordWithOtp, verifyPasswordResetOtp } from '../services/auth.service.ts';
 import { UserRole } from '../types/user.ts';
 import AppError from '../utils/appError.ts';
-import { createAccessToken, createRefreshToken } from '../utils/jwt.util.ts';
+import { issueToken, issueRefreshToken } from '../services/session.service.ts';
 import { startApp, check, report, mkUser as harnessMkUser, cleanup, stamp } from './lib/harness.ts';
 
 const { base } = await startApp();
@@ -152,7 +152,7 @@ const mkUser = (n: string, extra: Partial<typeof users.$inferInsert> = {}) => ha
 const holder = await mkUser('holder');
 const claims = { id: holder.id, email: holder.email, role: UserRole.Volunteer };
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
-const accessToken = createAccessToken(claims);
+const accessToken = issueToken(holder);
 
 await check('an access token still opens protected routes', async () => {
     assert.equal((await fetch(`${base}/api/auth/me`, { headers: bearer(accessToken) })).status, 200);
@@ -163,7 +163,7 @@ await check('an access token still opens protected routes', async () => {
 // 7-day cookie value worked as a Bearer token on every route.
 await check('a refresh token is not accepted as an access token', async () => {
     const legacy = jwt.sign(claims, process.env.JWT_SECRET!, { expiresIn: '7d' }); // as issued before the typ claim
-    for (const token of [createRefreshToken(claims), legacy]) {
+    for (const token of [issueRefreshToken(holder), legacy]) {
         assert.equal((await fetch(`${base}/api/auth/me`, { headers: bearer(token) })).status, 401);
         assert.equal((await fetch(`${base}/api/notifications`, { headers: bearer(token) })).status, 401);
     }
@@ -210,7 +210,7 @@ await check('a few typos do not lock out the right code', async () => {
 // A password change or reset bumps users.token_version, which every token
 // carries as `tv`; tokens signed before it stop working at once.
 const notifications = (token: string) => fetch(`${base}/api/notifications`, { headers: bearer(token) }).then((r) => r.status);
-const tokenFor = (u: typeof users.$inferSelect) => createAccessToken({ id: u.id, email: u.email, role: UserRole.Volunteer, tv: u.tokenVersion });
+const tokenFor = (u: typeof users.$inferSelect) => issueToken(u);
 
 await check('a token issued before the tv claim counts as version 0', async () => {
     const u = await mkUser('tvlegacy');

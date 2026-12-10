@@ -13,7 +13,7 @@ import { like } from 'drizzle-orm';
 import { closeDb, db } from '../../db/client.ts';
 import { events, registrations, users } from '../../db/schema.ts';
 import { UserRole } from '../../types/user.ts';
-import { createAccessToken } from '../../utils/jwt.util.ts';
+import { issueToken } from '../../services/session.service.ts';
 import { hashPassword } from '../../utils/password.util.ts';
 
 export const stamp = Date.now();
@@ -87,7 +87,7 @@ export const mkUser = async (
     username: `zz_${n}_${stamp}`, email: `zz_${n}_${stamp}@test.local`, passwordHash: await hashPassword(password),
     name: n, birthdate: new Date('1990-01-01'), role: role as UserRole, isVerified: true, ...extra,
   }).returning();
-  return { ...row!, token: createAccessToken({ id: row!.id, email: row!.email, role: role as UserRole }) };
+  return { ...row!, token: issueToken(row!) };
 };
 
 /** An approved event straight in the DB, starting in a day unless `values` says otherwise. */

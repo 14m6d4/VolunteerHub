@@ -7,7 +7,7 @@ export const RegistrationController = {
     async register(req: Request, res: Response, next: NextFunction) {
         try {
             const eventId = req.params.eventId as string;
-            const volunteerId = (req.user as any)._id;
+            const volunteerId = req.caller!.id;
             const reg = await RegistrationService.register(eventId, volunteerId);
             return res.status(201).json({ success: true, data: reg });
         } catch (err) {
@@ -19,7 +19,7 @@ export const RegistrationController = {
         try {
             const event = await RegistrationService.cancelRegistration(
                 req.params.eventId as string,          // eventId
-                (req.user as any)._id   // volunteerId
+                req.caller!.id   // volunteerId
             );
             return res.json({ success: true, ...event }); // trước đây là dữ liệu reg, bây giờ là { message: ... }
         } catch (err) {
@@ -31,8 +31,8 @@ export const RegistrationController = {
     async approve(req: Request, res: Response, next: NextFunction) {
         try {
             const regId = req.params.regId as string;
-            const managerId = (req.user as any)._id;
-            const reg = await RegistrationService.approveRegistration(regId, managerId, (req.user as any).role);
+            const managerId = req.caller!.id;
+            const reg = await RegistrationService.approveRegistration(regId, managerId, req.caller!.role);
             return res.json({ success: true, data: reg });
         } catch (err) {
             next(err);
@@ -42,8 +42,8 @@ export const RegistrationController = {
     async reject(req: Request, res: Response, next: NextFunction) {
         try {
             const regId = req.params.regId as string;
-            const managerId = (req.user as any)._id;
-            const result = await RegistrationService.rejectRegistration(regId, managerId, (req.user as any).role);
+            const managerId = req.caller!.id;
+            const result = await RegistrationService.rejectRegistration(regId, managerId, req.caller!.role);
             return res.json({ success: true, data: result });
         } catch (err) {
             next(err);
@@ -53,8 +53,7 @@ export const RegistrationController = {
     async listForEvent(req: Request, res: Response, next: NextFunction) {
         try {
             const eventId = req.params.eventId as string;
-            const user = req.user as any;
-            const actor = { id: user._id.toString(), role: user.role };
+            const actor = req.caller!;
             await loadEventAs(actor, eventId);
             const items = await RegistrationService.getRegistrationsForEvent(eventId, req.query, actor);
             return res.json({ success: true, data: items });
@@ -65,7 +64,7 @@ export const RegistrationController = {
 
     async myRegistrations(req: Request, res: Response, next: NextFunction) {
         try {
-            const userId = (req.user as any)._id;
+            const userId = req.caller!.id;
             const items = await RegistrationService.getUserRegistrations(userId);
             // console.log(items);
             return res.json({ success: true, data: items });
@@ -77,7 +76,7 @@ export const RegistrationController = {
     async kickFromEvent(req: Request, res: Response, next: NextFunction) {
         try {
             const regId = req.params.regId as string;
-            const result = await RegistrationService.kickMember(regId, (req.user as any)._id, (req.user as any).role);
+            const result = await RegistrationService.kickMember(regId, req.caller!.id, req.caller!.role);
             return res.json({ success: true, data: result });
         } catch (err) {
             next(err);

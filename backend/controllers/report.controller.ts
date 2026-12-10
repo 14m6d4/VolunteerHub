@@ -1,11 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
-import type { AuthenticatedRequest } from "../middlewares/auth.middleware.ts";
 import { ReportService } from "../services/report.service.ts";
 
-const actorOf = (req: Request) => {
-    const { _id, role } = (req as AuthenticatedRequest).user;
-    return { id: String(_id), role };
-};
+const actorOf = (req: Request) => req.caller!;
 
 // Report endpoints have always answered with bare reports and arrays, no envelope.
 export const ReportController = {

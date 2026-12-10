@@ -2,11 +2,10 @@ import { eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { db } from "../db/client.ts";
 import { users } from "../db/schema.ts";
-import { UserRole } from "../types/user.ts";
+import { type Caller, UserRole } from "../types/user.ts";
 import { getEventRow } from "../utils/event.util.ts";
 import { getPostRow } from "../utils/post.util.ts";
 
-export type Actor = { id: string; role: string };
 
 /** What a moderator acts on: an event (as a row or an id), a post, or a comment. */
 export type ModerationTarget =
@@ -31,7 +30,7 @@ async function eventOf(target: ModerationTarget): Promise<{ managerId: string } 
 
 // Role alone is not enough: it proves the caller is *a* manager, never that
 // they are *this event's* manager.
-const managesEvent = (actor: Actor, event: { managerId: string } | null | undefined) =>
+const managesEvent = (actor: Pick<Caller, "id" | "role">, event: { managerId: string } | null | undefined) =>
     !!event && actor.role === UserRole.Manager && event.managerId === actor.id;
 
 /**
@@ -41,7 +40,7 @@ const managesEvent = (actor: Actor, event: { managerId: string } | null | undefi
  */
 export const ModerationService = {
     /** Admins moderate everything; anyone else needs an event they run, so no event or a failed lookup means no. */
-    async isModerator(actor: Actor, target: ModerationTarget) {
+    async isModerator(actor: Pick<Caller, "id" | "role">, target: ModerationTarget) {
         if (actor.role === UserRole.Admin) return true;
         return managesEvent(actor, await eventOf(target));
     },
@@ -58,7 +57,7 @@ export const ModerationService = {
     },
 
     /** 404 when the target's event does not exist, 403 when the actor is not a moderator. Admins always pass. */
-    async assertModerator(actor: Actor, target: ModerationTarget) {
+    async assertModerator(actor: Pick<Caller, "id" | "role">, target: ModerationTarget) {
         if (actor.role === UserRole.Admin) return;
         const event = await eventOf(target);
         if (event === undefined) throw createHttpError(404, "Event not found");

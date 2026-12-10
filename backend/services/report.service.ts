@@ -9,7 +9,8 @@ import { getEventRow } from "../utils/event.util.ts";
 import { getPostRow } from "../utils/post.util.ts";
 import { toReport } from "../utils/report.util.ts";
 import { isUuid, toLean } from "../utils/user.util.ts";
-import { type Actor, ModerationService } from "./moderation.service.ts";
+import { ModerationService } from "./moderation.service.ts";
+import type { Caller } from "../types/user.ts";
 import { notify } from "./notification.service.ts";
 import { PostService } from "./post.service.ts";
 
@@ -123,7 +124,7 @@ export const ReportService = {
     },
 
     /** Admins see every report; managers the reports about posts in events they run. */
-    async listForActor(actor: Actor, { status, type }: { status?: string; type?: string }) {
+    async listForActor(actor: Caller, { status, type }: { status?: string; type?: string }) {
         const wanted = status && status !== 'all' ? status : undefined;
         if (actor.role === UserRole.Admin) {
             const all = Object.values(ReportTargetType);
@@ -138,7 +139,7 @@ export const ReportService = {
     },
 
     /** The reports about posts in one event, for its moderators: 404 for an unknown event, 403 for anyone else. */
-    async listForEvent(actor: Actor, eventId: string) {
+    async listForEvent(actor: Caller, eventId: string) {
         await ModerationService.assertModerator(actor, { eventId });
         return postReportsOf(await postIdsOf(isUuid(eventId) ? [eventId] : []));
     },
@@ -154,7 +155,7 @@ export const ReportService = {
     },
 
     /** Resolves or rejects a report: 400 for any other status, 404 for an unknown report, 403 unless the actor may handle it. */
-    async setStatus(actor: Actor, reportId: string, status: unknown) {
+    async setStatus(actor: Caller, reportId: string, status: unknown) {
         if (status !== 'resolved' && status !== 'rejected') throw createHttpError(400, "Status must be resolved or rejected");
 
         const [report] = isUuid(reportId) ? await db.select().from(reports).where(eq(reports.id, reportId)) : [];

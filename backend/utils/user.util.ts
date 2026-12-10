@@ -1,5 +1,6 @@
 import type { users } from '../db/schema.ts';
-import type { IUser } from '../types/user.ts';
+import type { Caller, IUser } from '../types/user.ts';
+import { isDemoAccount } from './demo.util.ts';
 
 export type UserRow = typeof users.$inferSelect;
 
@@ -34,3 +35,10 @@ export function toLean<T extends { id: string }>(partial: T) {
 /** Postgres unique_violation, which drizzle wraps with the driver error as `cause`. */
 export const isUniqueViolation = (err: unknown) =>
   (err as any)?.code === '23505' || (err as any)?.cause?.code === '23505';
+
+/** The Caller a user row resolves to (session.service resolve()). */
+export const callerOf = (user: IUser): Caller => ({
+  id: String(user._id),
+  role: user.role,
+  isDemo: isDemoAccount(user.email),
+});

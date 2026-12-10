@@ -9,7 +9,6 @@ import { updateProfile } from '@/services/user.service'
 import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
 import type { UpdateProfilePayload } from '@/types/user'
-import { isDemoAccount } from '@/utils/demo'
 
 interface AccountSettingsProps {
   avatarFile?: File | null
@@ -30,7 +29,7 @@ export function AccountSettings({ avatarFile, onAvatarSaved }: AccountSettingsPr
   if (!user) return <div>Loading...</div>
 
   // A demo visitor signs in with one click and never learns the shared password.
-  const demo = isDemoAccount(user.email)
+  const demo = user.isDemo === true
 
   const onSaveProfile = async (): Promise<void> => {
     if (!demo && !currentPassword) {

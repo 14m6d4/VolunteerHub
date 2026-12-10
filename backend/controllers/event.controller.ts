@@ -4,7 +4,7 @@ import { EventService } from "../services/event.service.ts";
 export const EventController = {
     async create(req: Request, res: Response, next: NextFunction) {
         try {
-            const managerId = (req.user as any)._id;
+            const managerId = req.caller!.id;
             const event = await EventService.createEvent(req.body, managerId, req.file?.buffer);
             return res.status(201).json({ success: true, data: event });
         } catch (err) {
@@ -14,8 +14,7 @@ export const EventController = {
 
     async update(req: Request, res: Response, next: NextFunction) {
         try {
-            const user = req.user as any;
-            const updated = await EventService.updateEvent(req.params.id as string, req.body, user._id, user.role, req.file?.buffer);
+            const updated = await EventService.updateEvent(req.params.id as string, req.body, req.caller!.id, req.caller!.role, req.file?.buffer);
             return res.json({ success: true, data: updated });
         } catch (err) {
             next(err);
@@ -24,12 +23,7 @@ export const EventController = {
 
     async getById(req: Request, res: Response, next: NextFunction) {
         try {
-            const user = req.user as any;
-
-            const data = await EventService.getEventById(
-                req.params.id as string,
-                user ? { id: user._id.toString(), role: user.role } : undefined
-            );
+            const data = await EventService.getEventById(req.params.id as string, req.caller);
 
             return res.json({
                 success: true,
@@ -43,10 +37,10 @@ export const EventController = {
 
     async list(req: Request, res: Response, next: NextFunction) {
         try {
-            const user = req.user as any;
+            const caller = req.caller;
             const status = req.query.status as string | undefined;
             const managerId = req.query.managerId as string | undefined;
-            console.log("List Events - User:", user ? { id: user._id, role: user.role } : null);
+            console.log("List Events - User:", caller ? { id: caller.id, role: caller.role } : null);
 
             const filters = {
                 q: req.query.q as string | undefined,
@@ -55,7 +49,7 @@ export const EventController = {
                 startFrom: req.query.startFrom as string | undefined,
                 includeDrafts: req.query.includeDrafts === "true",
                 managerId,
-                viewer: user ? { id: user._id, role: user.role } : undefined,
+                viewer: caller,
             };
 
             const page = Number(req.query.page || 1);
@@ -72,7 +66,7 @@ export const EventController = {
 
     async approve(req: Request, res: Response, next: NextFunction) {
         try {
-            const event = await EventService.approveEvent(req.params.id as string, (req.user as any)._id);
+            const event = await EventService.approveEvent(req.params.id as string, req.caller!.id);
             return res.json({ success: true, data: event });
         } catch (err) {
             next(err);
@@ -83,8 +77,8 @@ export const EventController = {
         try {
             const eventId = req.params.eventId as string;
             const { postId } = req.body;
-            const userId = (req.user as any)._id;
-            const post = await EventService.pinPostOnEvent(eventId, postId, userId, (req.user as any).role);
+            const userId = req.caller!.id;
+            const post = await EventService.pinPostOnEvent(eventId, postId, userId, req.caller!.role);
             return res.json({ success: true, data: post });
         } catch (err) {
             next(err);
@@ -93,7 +87,7 @@ export const EventController = {
 
     async stats(req: Request, res: Response, next: NextFunction) {
         try {
-            const stats = await EventService.getEventStats(req.params.id as string, (req.user as any)._id, (req.user as any).role);
+            const stats = await EventService.getEventStats(req.params.id as string, req.caller!.id, req.caller!.role);
             return res.json({ success: true, data: stats });
         } catch (err) {
             next(err);
@@ -101,7 +95,7 @@ export const EventController = {
     },
     async delete(req: Request, res: Response, next: NextFunction) {
         try {
-            await EventService.deleteEvent(req.params.id as string, (req.user as any)._id, (req.user as any).role, (req.user as any).email);
+            await EventService.deleteEvent(req.params.id as string, req.caller!);
             return res.json({ success: true, message: "Event deleted" });
         } catch (err) {
             next(err);
@@ -110,7 +104,7 @@ export const EventController = {
 
     async getPosts(req: Request, res: Response, next: NextFunction) {
         try {
-            const posts = await import("../services/post.service.ts").then(m => m.PostService.getPostsByEvent(req.params.id as string, req.user ? { id: (req.user as any)._id.toString(), role: (req.user as any).role } : undefined));
+            const posts = await import("../services/post.service.ts").then(m => m.PostService.getPostsByEvent(req.params.id as string, req.caller));
             return res.json({ success: true, data: posts });
         } catch (err) {
             next(err);
@@ -118,7 +112,7 @@ export const EventController = {
     },
     async complete(req: Request, res: Response, next: NextFunction) {
         try {
-            const event = await EventService.completeEvent(req.params.id as string, (req.user as any)._id, (req.user as any).role);
+            const event = await EventService.completeEvent(req.params.id as string, req.caller!.id, req.caller!.role);
             return res.json({ success: true, data: event });
         } catch (err) {
             next(err);

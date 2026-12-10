@@ -14,7 +14,6 @@ import { Button } from '@/components/ui/button';
 import { EventReportsDialog } from '@/components/event/event-reports-dialog';
 import type { Event } from '@/types/event';
 import { useAuth } from '@/hooks/useAuth';
-import { isDemoAccount } from '@/utils/demo';
 
 interface ManagerEventCardProps {
   event: Event;
@@ -37,7 +36,7 @@ export const ManagerEventCard = ({
 }: ManagerEventCardProps) => {
   const [reportsDialogOpen, setReportsDialogOpen] = useState(false);
   const { user } = useAuth();
-  const demo = isDemoAccount(user?.email);
+  const demo = user?.isDemo === true;
 
   const getStatusBadge = () => {
     switch (event.managerStatus) {

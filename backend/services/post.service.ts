@@ -9,7 +9,7 @@ import { notify } from "./notification.service.ts";
 import { NotificationType } from "../types/notification.ts";
 import { getEventRow } from "../utils/event.util.ts";
 import { loadEventAs } from "./event.service.ts";
-import type { Actor } from "./moderation.service.ts";
+import type { Caller, UserRole } from "../types/user.ts";
 import { getPostRow, postLikerIds, postLikers, toPost } from "../utils/post.util.ts";
 import { toLean } from "../utils/user.util.ts";
 
@@ -32,7 +32,7 @@ async function listPosts(where: SQL, withRole = false) {
 }
 
 /** 404 unless the viewer can see the post's event; a post outside any event is visible to all. */
-export async function assertPostVisible(viewer: Actor | undefined, post: { eventId: string | null }) {
+export async function assertPostVisible(viewer: Caller | undefined, post: { eventId: string | null }) {
     if (post.eventId) await loadEventAs(viewer, post.eventId);
 }
 
@@ -40,7 +40,7 @@ const withLikeIds = async (row: typeof posts.$inferSelect) =>
     toPost(row, (await postLikerIds([row.id])).get(row.id) ?? []);
 
 export const PostService = {
-    async createPost({ userId, userRole, discussionId, eventId, content, file }: { userId: string, userRole: string, discussionId?: unknown, eventId?: string, content?: string, file?: Express.Multer.File }) {
+    async createPost({ userId, userRole, discussionId, eventId, content, file }: { userId: string, userRole: UserRole, discussionId?: unknown, eventId?: string, content?: string, file?: Express.Multer.File }) {
         // A Discussion's posts are the event's posts: posting by discussion is retired.
         if (discussionId !== undefined) throw createHttpError(400, "Post to the event with eventId; discussionId is no longer accepted.");
         if (!content && !file) throw createHttpError(400, "Post must contain either text or image.");
@@ -69,12 +69,12 @@ export const PostService = {
         }
     },
 
-    async getPostsByEvent(eventId: string, viewer: Actor | undefined) {
+    async getPostsByEvent(eventId: string, viewer: Caller | undefined) {
         await loadEventAs(viewer, eventId);
         return listPosts(eq(posts.eventId, eventId), true);
     },
 
-    async likePost(userId: string, postId: string, viewer: Actor) {
+    async likePost(userId: string, postId: string, viewer: Caller) {
         const post = await getPostRow(postId);
         if (!post) throw createHttpError(404, "Post not found");
         await assertPostVisible(viewer, post);
@@ -96,7 +96,7 @@ export const PostService = {
         return withLikeIds(post);
     },
 
-    async deletePost(postId: string, userId: string, role: string) {
+    async deletePost(postId: string, userId: string, role: UserRole) {
         const post = await getPostRow(postId);
         if (!post) throw createHttpError(404, "Post not found");
 
@@ -109,7 +109,7 @@ export const PostService = {
         return deleted;
     },
 
-    async getPostById(postId: string, viewer: Actor | undefined) {
+    async getPostById(postId: string, viewer: Caller | undefined) {
         const row = await getPostRow(postId);
         if (!row) throw createHttpError(404, "Post not found");
         await assertPostVisible(viewer, row);

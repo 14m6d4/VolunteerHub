@@ -13,6 +13,8 @@ export interface User {
   isBanned?: boolean;
   bannedReason?: string;
   bannedUntil?: string;
+  // A shared demo account (GLOSSARY.md), from GET /auth/me.
+  isDemo?: boolean;
   createdAt?: string;
   [key: string]: unknown;
 }

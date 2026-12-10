@@ -56,10 +56,14 @@ export interface IUser {
 
 export type IUserDocument = IUser;
 
-// authMiddleware and optionalAuthMiddleware load the user onto req.user.
+/** Who is making a request, as services see it (session.service resolve()). */
+export type Caller = { id: string; role: UserRole; isDemo: boolean };
+
+// authMiddleware and optionalAuthMiddleware set both: the caller, and the full row on req.user.
 declare global {
   namespace Express {
     interface Request {
+      caller?: Caller;
       user?: IUserDocument;
     }
   }

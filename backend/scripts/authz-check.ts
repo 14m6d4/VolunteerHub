@@ -21,7 +21,7 @@ import { db } from '../db/client.ts';
 import { comments, events, notifications, posts, registrations, reports, users } from '../db/schema.ts';
 import { UPLOADS_DIR } from '../services/image.service.ts';
 import { UserRole } from '../types/user.ts';
-import { createAccessToken } from '../utils/jwt.util.ts';
+import { issueToken } from '../services/session.service.ts';
 import { comparePassword } from '../utils/password.util.ts';
 import { startApp, check, report, mkUser, mkEvent, mkMember, cleanup, stamp } from './lib/harness.ts';
 
@@ -50,7 +50,7 @@ const { base } = await startApp();
 
 const auth = (u: typeof attacker) => ({
   'Content-Type': 'application/json',
-  Authorization: `Bearer ${createAccessToken({ id: u.id, email: u.email, role: u.role as UserRole })}`,
+  Authorization: `Bearer ${issueToken(u)}`,
 });
 const H = auth(attacker);
 const EH = auth(evilMgr);

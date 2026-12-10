@@ -1,7 +1,7 @@
 import { type Request, type Response, type NextFunction } from 'express';
-import { loginUser, loginDemoUser, registerUser, verifyUserOTP, sendPasswordResetOtp, verifyPasswordResetOtp, resetPasswordWithOtp, getAuthenticatedUser, isSignupEnabled, type IAuthResponse } from '../services/auth.service.ts';
-import { createAccessToken, verifyToken } from '../utils/jwt.util.ts';
-import { type ITokenPayload } from '../types/user.ts';
+import { loginUser, loginDemoUser, registerUser, verifyUserOTP, sendPasswordResetOtp, verifyPasswordResetOtp, resetPasswordWithOtp, isSignupEnabled, type IAuthResponse } from '../services/auth.service.ts';
+import { issueToken } from '../services/session.service.ts';
+import type { AuthenticatedRequest } from '../middlewares/auth.middleware.ts';
 
 const sendSignIn = (res: Response, authData: IAuthResponse) => {
   res.cookie('refreshToken', authData.refreshToken, {
@@ -66,8 +66,7 @@ export async function verifyOTP(req: Request, res: Response, next: NextFunction)
 
     const verifiedUser = await verifyUserOTP(email, otp);
 
-    const payload: ITokenPayload = { id: verifiedUser._id.toString(), email: verifiedUser.email, role: verifiedUser.role, tv: verifiedUser.tokenVersion };
-    const accessToken = createAccessToken(payload);
+    const accessToken = issueToken(verifiedUser);
 
     res.status(200).json({
       status: 'success',
@@ -130,22 +129,8 @@ export async function resetPassword(req: Request, res: Response, next: NextFunct
 
 export async function getMe(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ status: 'fail', message: 'Authentication token missing.' });
-      return;
-    }
-
-    const token = authHeader.split(' ')[1]!;
-    let payload;
-    try {
-      payload = verifyToken(token);
-    } catch {
-      res.status(401).json({ status: 'fail', message: 'Invalid or expired token.' });
-      return;
-    }
-
-    const user = await getAuthenticatedUser(payload.id);
+    // authMiddleware already resolved the caller and loaded the row.
+    const { user, caller } = req as AuthenticatedRequest;
 
     res.status(200).json({
       status: 'success',
@@ -163,6 +148,7 @@ export async function getMe(req: Request, res: Response, next: NextFunction): Pr
         isBanned: (user as any).isBanned || false,
         bannedReason: (user as any).bannedReason || undefined,
         bannedUntil: (user as any).bannedUntil || undefined,
+        isDemo: caller.isDemo,
       },
     });
   } catch (error) {

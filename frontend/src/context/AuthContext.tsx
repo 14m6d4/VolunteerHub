@@ -19,13 +19,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
         console.log('[AuthProvider] Found accessToken on mount, fetching profile...');
         const res = await authService.getProfile();
         if (mounted) {
-          if (res?.user?.isBanned) {
-            const params = new URLSearchParams();
-            if (res.user.bannedReason) params.set('reason', res.user.bannedReason);
-            if (res.user.bannedUntil) params.set('until', res.user.bannedUntil);
-            window.location.href = `/banned?${params.toString()}`;
-            return;
-          }
           setUser(res.user || null);
         }
       } catch (err) {
@@ -50,13 +43,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
           return;
         }
         const res = await authService.getProfile();
-        if (res?.user?.isBanned) {
-          const params = new URLSearchParams();
-          if (res.user.bannedReason) params.set('reason', res.user.bannedReason);
-          if (res.user.bannedUntil) params.set('until', res.user.bannedUntil);
-          window.location.href = `/banned?${params.toString()}`;
-          return;
-        }
         setUser(res.user || null);
       } catch (err) {
         console.error('[AuthProvider] Failed to fetch profile after token change:', err);
@@ -78,13 +64,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const syncAfterSignIn = useCallback(async <T,>(data: T) => {
     try {
       const profile = await authService.getProfile();
-      if (profile?.user?.isBanned) {
-        const params = new URLSearchParams();
-        if (profile.user.bannedReason) params.set('reason', profile.user.bannedReason);
-        if (profile.user.bannedUntil) params.set('until', profile.user.bannedUntil);
-        window.location.href = `/banned?${params.toString()}`;
-        return data;
-      }
       setUser(profile.user || null);
     } catch (err) {
       if (!(err as { isNetworkError?: boolean })?.isNetworkError) setUser(null);

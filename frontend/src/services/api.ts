@@ -62,7 +62,11 @@ export async function apiFetch<T = any>(path: string, opts: FetchOptions = {}): 
   }
 
   if (!res.ok) {
-    const body = data as { message?: string; error?: string } | null;
+    const body = data as { message?: string; error?: string; code?: string } | null;
+    // A ban takes effect on the caller's next request (backend auth.middleware).
+    if (res.status === 403 && body?.code === 'banned' && window.location.pathname !== '/banned') {
+      window.location.href = '/banned';
+    }
     const message = (body && (body.message || body.error)) || res.statusText || 'API error';
     throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
   }

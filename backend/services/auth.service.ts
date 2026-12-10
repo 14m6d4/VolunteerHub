@@ -1,16 +1,14 @@
 import { and, eq, or, sql } from 'drizzle-orm';
-import { type ITokenPayload, type IUserDocument, UserRole, type ILoginDTO, type IRegisterDTO } from '../types/user.ts';
-import { createAccessToken, createRefreshToken } from '../utils/jwt.util.ts';
+import { type IUserDocument, UserRole, type ILoginDTO, type IRegisterDTO } from '../types/user.ts';
 import AppError from '../utils/appError.ts';
 import { db } from '../db/client.ts';
 import { users } from '../db/schema.ts';
 import { generateOTP, getOTPExpiration } from '../utils/otp.util.ts';
-import { isBanned, banMessage } from '../utils/ban.util.ts';
+import { isBanned, banMessage, issueToken, issueRefreshToken } from './session.service.ts';
 import { comparePassword, hashPassword } from '../utils/password.util.ts';
 import { isUniqueViolation, normalizeEmail, toUser } from '../utils/user.util.ts';
 import { DEMO_LOGIN_EMAILS, type DemoRole } from '../utils/demo.util.ts';
 import { sendVerificationEmail, sendResetPasswordEmail } from './email.service.ts';
-import { findUserById } from './user.service.ts';
 
 export interface IAuthResponse {
   accessToken: string;
@@ -98,15 +96,9 @@ function signIn(row: typeof users.$inferSelect): IAuthResponse {
     throw new AppError(banMessage(row), 403);
   }
 
-  const payload: ITokenPayload = {
-    id: row.id,
-    email: row.email,
-    role: row.role as UserRole,
-    tv: row.tokenVersion,
-  };
-
-  const accessToken = createAccessToken(payload);
-  const refreshToken = createRefreshToken(payload);
+  const tokenUser = { id: row.id, email: row.email, role: row.role as UserRole, tokenVersion: row.tokenVersion };
+  const accessToken = issueToken(tokenUser);
+  const refreshToken = issueRefreshToken(tokenUser);
 
   return {
     accessToken,
@@ -230,10 +222,3 @@ export async function resetPasswordWithOtp(email: string, otp: string, newPasswo
   return toUser(updated!);
 }
 
-export async function getAuthenticatedUser(userId: string): Promise<IUserDocument> {
-  const user = await findUserById(userId);
-  if (!user) {
-    throw new AppError('User not found.', 404);
-  }
-  return user;
-}
