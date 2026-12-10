@@ -8,7 +8,8 @@ import { ReportTargetType } from "../types/report.ts";
 import { notify } from "./notification.service.ts";
 import { NotificationType } from "../types/notification.ts";
 import { imagesDeletedWithEvents, getEventRow, toEvent } from "../utils/event.util.ts";
-import { ModerationService } from "./moderation.service.ts";
+import { ModerationService, type Actor } from "./moderation.service.ts";
+import { isMember, memberIds, memberRegistration } from "./registration.service.ts";
 import { deleteImages, saveImage } from "./image.service.ts";
 import { getPostRow, postLikerIds, toPost } from "../utils/post.util.ts";
 import { containsPattern } from "../utils/sql.util.ts";
@@ -36,11 +37,6 @@ function pickEventFields(input: EventInput) {
     for (const d of [picked.startAt, picked.endAt]) if (d && Number.isNaN(d.getTime())) throw createHttpError(400, "Invalid date");
     return picked;
 }
-
-const approvedMemberIds = async (eventId: string) =>
-    (await db.select({ id: registrations.volunteerId }).from(registrations)
-        .where(and(eq(registrations.eventId, eventId), eq(registrations.status, RegistrationStatus.APPROVED))))
-        .map((r) => r.id);
 
 /** Pending reports on the posts of each event. */
 async function countPendingPostReports(eventIds: string[]) {
@@ -111,13 +107,13 @@ export const EventService = {
             await db.update(registrations).set({ reminderSentAt: null }).where(eq(registrations.eventId, event.id));
         }
 
-        await notify({ userIds: await approvedMemberIds(event.id) }, NotificationType.EVENT_UPDATED,
+        await notify({ userIds: await memberIds(event.id) }, NotificationType.EVENT_UPDATED,
             { eventId: event.id, eventTitle: updated!.title }, currentUserId);
 
         return toEvent(updated!);
     },
 
-    async getEventById(eventId: string, userId?: string) {
+    async getEventById(eventId: string, viewer?: Actor) {
         const [found] = isUuid(eventId)
             // No email: this route is public, so it would hand every manager's address to anyone.
             ? await db.select({ event: events, manager: { id: users.id, name: users.name } })
@@ -130,9 +126,13 @@ export const EventService = {
         // managerId comes back populated with the manager's id and name.
         const body = { ...toEvent(event), managerId: toLean(manager) };
 
-        if (!userId) {
-            return { event: body, conflictingEvents: [], hasConflict: false };
+        if (!viewer) {
+            return { event: body, viewer: { isMember: false, isModerator: false }, conflictingEvents: [], hasConflict: false };
         }
+        const userId = viewer.id;
+        const [member, moderator] = await Promise.all([
+            isMember(userId, event.id), ModerationService.isModerator(viewer, { event }),
+        ]);
 
         const end = event.endAt ?? new Date("2999-12-31");
         const conflicts = await db.select({
@@ -141,7 +141,7 @@ export const EventService = {
             .innerJoin(events, eq(events.id, registrations.eventId))
             .where(and(
                 eq(registrations.volunteerId, userId),
-                inArray(registrations.status, [RegistrationStatus.APPROVED, RegistrationStatus.COMPLETED]),
+                memberRegistration,
                 ne(events.id, event.id),
                 eq(events.status, EventStatus.APPROVED),
                 lt(events.startAt, end),
@@ -150,7 +150,10 @@ export const EventService = {
             .orderBy(asc(events.startAt));
 
         const conflictingEvents = conflicts.map((c) => ({ ...toLean(c), id: c.id }));
-        return { event: body, conflictingEvents, hasConflict: conflictingEvents.length > 0 };
+        return {
+            event: body, viewer: { isMember: member, isModerator: moderator },
+            conflictingEvents, hasConflict: conflictingEvents.length > 0,
+        };
     },
 
     async findEvents(

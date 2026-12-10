@@ -3,9 +3,9 @@ import createHttpError from "http-errors";
 import { db } from "../db/client.ts";
 import { events, registrations } from "../db/schema.ts";
 import { EventStatus } from "../types/event.ts";
-import { RegistrationStatus } from "../types/registration.ts";
 import { buildCalendar, icsFilename, type IcsEvent } from "../utils/ics.util.ts";
 import { isUuid } from "../utils/user.util.ts";
+import { memberRegistration } from "./registration.service.ts";
 
 const frontendUrl = () => (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
 
@@ -40,7 +40,7 @@ export const calendarFor = (rows: EventRow[], name?: string) =>
 
 export const CalendarService = {
     /**
-     * One event, for a volunteer whose registration for it is approved. Anyone
+     * One event, for a member of it (GLOSSARY.md). Anyone
      * else, and an unknown or malformed id, gets the same 404, so the route
      * does not reveal which events exist.
      */
@@ -51,20 +51,20 @@ export const CalendarService = {
                 .where(and(
                     eq(registrations.eventId, eventId),
                     eq(registrations.volunteerId, userId),
-                    eq(registrations.status, RegistrationStatus.APPROVED),
+                    memberRegistration,
                 ))
             : [];
         if (!row) throw createHttpError(404, "Event not found");
         return { filename: icsFilename(row.event.title), body: calendarFor([row.event]) };
     },
 
-    /** Every approved event the volunteer is approved for that has not ended yet, soonest first. */
+    /** Every approved event the volunteer is a member of that has not ended yet, soonest first. */
     async myCalendar(userId: string, now = new Date()) {
         const rows = await db.select({ event: events }).from(registrations)
             .innerJoin(events, eq(events.id, registrations.eventId))
             .where(and(
                 eq(registrations.volunteerId, userId),
-                eq(registrations.status, RegistrationStatus.APPROVED),
+                memberRegistration,
                 eq(events.status, EventStatus.APPROVED),
                 // An event without an end counts as over once it starts.
                 or(gt(events.endAt, now), and(isNull(events.endAt), gt(events.startAt, now))),

@@ -4,6 +4,7 @@ import { db } from "../db/client.ts";
 import { discussions, postLikes, posts, users } from "../db/schema.ts";
 import { deleteImages, saveImage } from "./image.service.ts";
 import { ModerationService } from "./moderation.service.ts";
+import { isMember } from "./registration.service.ts";
 import { notify } from "./notification.service.ts";
 import { NotificationType } from "../types/notification.ts";
 import { getEventRow } from "../utils/event.util.ts";
@@ -32,15 +33,26 @@ const withLikeIds = async (row: typeof posts.$inferSelect) =>
     toPost(row, (await postLikerIds([row.id])).get(row.id) ?? []);
 
 export const PostService = {
-    async createPost({ userId, discussionId, eventId, content, file }: { userId: string, discussionId?: string, eventId?: string, content?: string, file?: Express.Multer.File }) {
+    async createPost({ userId, userRole, discussionId, eventId, content, file }: { userId: string, userRole: string, discussionId?: string, eventId?: string, content?: string, file?: Express.Multer.File }) {
         if (!content && !file) throw createHttpError(400, "Post must contain either text or image.");
 
-        if (eventId && !(await getEventRow(eventId))) throw createHttpError(404, "Event not found");
+        // Only the event's members and moderators post to it or its discussion.
+        const eventIds: string[] = [];
+        if (eventId) {
+            if (!(await getEventRow(eventId))) throw createHttpError(404, "Event not found");
+            eventIds.push(eventId);
+        }
         if (discussionId) {
             const [discussion] = isUuid(discussionId)
-                ? await db.select({ id: discussions.id }).from(discussions).where(eq(discussions.id, discussionId))
+                ? await db.select({ eventId: discussions.eventId }).from(discussions).where(eq(discussions.id, discussionId))
                 : [];
             if (!discussion) throw createHttpError(404, "Discussion not found");
+            eventIds.push(discussion.eventId);
+        }
+        for (const id of eventIds) {
+            const allowed = await isMember(userId, id)
+                || await ModerationService.isModerator({ id: userId, role: userRole }, { eventId: id });
+            if (!allowed) throw createHttpError(403, "Only members of this event can post to it");
         }
 
         const image = file ? await saveImage(file.buffer) : undefined;

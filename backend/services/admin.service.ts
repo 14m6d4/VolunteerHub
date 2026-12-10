@@ -3,7 +3,7 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../db/client.ts';
 import { events, posts, registrations, reports, users } from '../db/schema.ts';
 import { EventStatus } from '../types/event.ts';
-import { RegistrationStatus } from '../types/registration.ts';
+import { memberRegistration } from './registration.service.ts';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -30,7 +30,7 @@ export async function getAnalytics() {
         .where(and(
             eq(events.status, EventStatus.APPROVED),
             or(gte(events.endAt, now), isNull(events.endAt)),
-            eq(registrations.status, RegistrationStatus.APPROVED),
+            memberRegistration,
         ));
 
     const [totalUsers, totalEvents, completedEvents, pendingReports, totalPosts, activeEvents, pendingEvents] = await Promise.all([
@@ -51,7 +51,7 @@ export async function getAnalytics() {
     })));
     const volunteerParticipation = await Promise.all(months.map(async (m) => ({
         month: m.month,
-        volunteers: await db.$count(registrations, and(eq(registrations.status, RegistrationStatus.APPROVED), inMonth(registrations.createdAt, m))),
+        volunteers: await db.$count(registrations, and(memberRegistration, inMonth(registrations.createdAt, m))),
     })));
 
     const tag = sql<string>`unnest(${events.tags})`;

@@ -1,4 +1,4 @@
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { db } from "../db/client.ts";
 import { events, registrationStatus, registrations, users } from "../db/schema.ts";
@@ -29,8 +29,35 @@ async function getRegistrationWithEvent(regId: string) {
 const decrementSeats = sql`greatest(${events.currentMembers} - 1, 0)`;
 const incrementSeats = sql`${events.currentMembers} + 1`;
 
-// A registration in these states already holds a seat in current_members.
-const HOLDS_SEAT: string[] = [RegistrationStatus.APPROVED, RegistrationStatus.COMPLETED];
+// A Member (GLOSSARY.md) is a user whose registration is in one of these
+// states; such a registration also holds a seat in current_members. Every
+// read of membership goes through the exports below.
+const MEMBER_STATUSES = [RegistrationStatus.APPROVED, RegistrationStatus.COMPLETED];
+
+export const isMemberStatus = (status: string) => (MEMBER_STATUSES as string[]).includes(status);
+
+/** SQL condition: the registration makes its volunteer a member of its event. */
+export const memberRegistration = inArray(registrations.status, MEMBER_STATUSES);
+
+/** Subquery: the ids of the events the user is a member of. */
+export const memberEventIds = (userId: string) =>
+    db.select({ id: registrations.eventId }).from(registrations)
+        .where(and(eq(registrations.volunteerId, userId), memberRegistration));
+
+/** The ids of the event's members. */
+export const memberIds = async (eventId: string) =>
+    (await db.select({ id: registrations.volunteerId }).from(registrations)
+        .where(and(eq(registrations.eventId, eventId), memberRegistration)))
+        .map((r) => r.id);
+
+export const isMember = async (userId: string, eventId: string) =>
+    (await db.$count(registrations, and(
+        eq(registrations.eventId, eventId), eq(registrations.volunteerId, userId), memberRegistration,
+    ))) > 0;
+
+/** A registration as the API returns it, with whether it makes its volunteer a member. */
+const toMemberRegistration = (row: typeof registrations.$inferSelect) =>
+    ({ ...toRegistration(row), isMember: isMemberStatus(row.status) });
 
 export const RegistrationService = {
     async register(eventId: string, volunteerId: string) {
@@ -59,7 +86,7 @@ export const RegistrationService = {
             eventId: event.id, eventTitle: event.title, volunteerName, registrationId: reg!.id,
             url: `/manage-events?manageMembers=${event.id}`,
         }, volunteerId);
-        return toRegistration(reg!);
+        return toMemberRegistration(reg!);
     },
 
     async cancelRegistration(eventId: string, volunteerId: string) {
@@ -87,7 +114,7 @@ export const RegistrationService = {
         await ModerationService.assertModerator({ id: managerId, role: managerRole }, { event });
 
         // Approving someone who already holds a seat must not take a second one.
-        if (HOLDS_SEAT.includes(reg.status)) return toRegistration(reg);
+        if (isMemberStatus(reg.status)) return toMemberRegistration(reg);
 
         const approved = await db.transaction(async (tx) => {
             // The seat is taken and the limit checked in one statement, so two
@@ -110,7 +137,7 @@ export const RegistrationService = {
 
         await notify({ userId: reg.volunteerId }, NotificationType.EVENT_JOINED,
             { eventId: event.id, eventTitle: event.title, url: `/events/${event.id}` }, managerId);
-        return toRegistration(approved);
+        return toMemberRegistration(approved);
     },
 
     async rejectRegistration(regId: string, managerId: string, managerRole: string) {
@@ -122,7 +149,7 @@ export const RegistrationService = {
                 .set({ status: RegistrationStatus.REJECTED, updatedAt: new Date() })
                 .where(eq(registrations.id, reg.id));
             // Rejecting an approved member frees the seat they held.
-            if (HOLDS_SEAT.includes(reg.status)) {
+            if (isMemberStatus(reg.status)) {
                 await tx.update(events).set({ currentMembers: decrementSeats }).where(eq(events.id, event.id));
             }
         });
@@ -138,15 +165,15 @@ export const RegistrationService = {
 
         // Being a manager is not enough - it has to be this event's manager.
         // Anyone else, including managers of other events, sees only the
-        // approved roster without contact details.
+        // roster of members without contact details.
         const includeContactDetails = await ModerationService.isModerator(actor, { event });
-        const filters = includeContactDetails ? query : { ...query, status: 'approved' };
 
         const conditions = [eq(registrations.eventId, eventId)];
-        if (filters.status) {
+        if (!includeContactDetails) conditions.push(memberRegistration);
+        else if (query.status) {
             // Unknown names match nothing, as they did; Postgres would reject them outright.
-            const known = (registrationStatus.enumValues as readonly string[]).includes(filters.status);
-            conditions.push(known ? eq(registrations.status, filters.status) : sql`false`);
+            const known = (registrationStatus.enumValues as readonly string[]).includes(query.status);
+            conditions.push(known ? eq(registrations.status, query.status) : sql`false`);
         }
 
         // Email is only for whoever runs the event. Everyone else sees the
@@ -163,7 +190,7 @@ export const RegistrationService = {
             .where(and(...conditions))
             .orderBy(asc(registrations.createdAt), asc(registrations.id));
 
-        return rows.map(({ registration, volunteer }) => ({ ...toRegistration(registration), volunteerId: toLean(volunteer) }));
+        return rows.map(({ registration, volunteer }) => ({ ...toMemberRegistration(registration), volunteerId: toLean(volunteer) }));
     },
 
     async getUserRegistrations(userId: string) {
@@ -173,7 +200,7 @@ export const RegistrationService = {
             .where(and(eq(registrations.volunteerId, userId), ne(registrations.status, RegistrationStatus.REJECTED)))
             .orderBy(asc(registrations.createdAt), asc(registrations.id));
 
-        return rows.map(({ registration, event }) => ({ ...toRegistration(registration), eventId: toEvent(event) }));
+        return rows.map(({ registration, event }) => ({ ...toMemberRegistration(registration), eventId: toEvent(event) }));
     },
 
     async kickMember(regId: string, actorId: string, actorRole: string) {
