@@ -40,7 +40,8 @@ export const PostController = {
         try {
             const post = await PostService.likePost(
                 (req.user as any)._id,
-                req.params.postId as string
+                req.params.postId as string,
+                { id: (req.user as any)._id.toString(), role: (req.user as any).role }
             );
             res.json({ success: true, data: post });
         } catch (err) {

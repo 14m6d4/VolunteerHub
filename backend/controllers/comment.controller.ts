@@ -8,7 +8,7 @@ export const CommentController = {
             const postId = req.params.postId as string;
             const { content } = req.body;
             console.log(userId, postId, content)
-            const comment = await CommentService.createComment(userId, postId, content);
+            const comment = await CommentService.createComment(userId, postId, content, { id: (req.user as any)._id.toString(), role: (req.user as any).role });
 
             return res.status(201).json({ success: true, data: comment });
         } catch (err) {
@@ -32,7 +32,7 @@ export const CommentController = {
             const userId = (req.user as any)._id;
             const commentId = req.params.commentId as string;
 
-            const comment = await CommentService.likeComment(userId, commentId);
+            const comment = await CommentService.likeComment(userId, commentId, { id: (req.user as any)._id.toString(), role: (req.user as any).role });
 
             return res.json({ success: true, data: comment });
         } catch (err) {

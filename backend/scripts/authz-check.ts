@@ -467,6 +467,28 @@ await check('admins see reports of every type, post reports included, and resolv
       }
     });
   }
+
+  await check('liking and commenting on a pending event\'s post is hidden too: 404, but the event manager succeeds', async () => {
+    const [ev] = await db.insert(events).values({
+      title: 'zz vis writes', startAt: new Date(Date.now() + 864e5), managerId: owner.id, status: 'pending',
+    }).returning();
+    const postId = (await db.insert(posts).values({ eventId: ev!.id, authorId: owner.id, content: 'c' }).returning())[0]!.id;
+    const commentId = (await db.insert(comments).values({ postId, authorId: owner.id, content: 'c' }).returning())[0]!.id;
+    const writes: [string, object?][] = [
+      [`/api/posts/${postId}/like`],
+      [`/api/comments/post/${postId}`, { content: 'hi' }],
+      [`/api/comments/like/${commentId}`],
+    ];
+    for (const [who, u, want] of [['volunteer', outsider, 404], ['event manager', owner, null]] as const) {
+      for (const [p, body] of writes) {
+        const res = await fetch(`${base}${p}`, {
+          method: 'POST', headers: { ...auth(u), 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}),
+        });
+        if (want) assert.equal(res.status, want, `${who}, POST ${p}`);
+        else assert.ok(res.ok, `${who}, POST ${p}: ${res.status}`);
+      }
+    }
+  });
 }
 
 // --- bans apply to tokens issued before the ban --------------------------

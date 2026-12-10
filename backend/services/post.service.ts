@@ -95,9 +95,10 @@ export const PostService = {
         return listPosts(eq(posts.eventId, eventId), true);
     },
 
-    async likePost(userId: string, postId: string) {
+    async likePost(userId: string, postId: string, viewer: Actor) {
         const post = await getPostRow(postId);
         if (!post) throw createHttpError(404, "Post not found");
+        await assertPostVisible(viewer, post);
 
         // Liking again takes the like back; the primary key keeps a double click from liking twice.
         const removed = await db.delete(postLikes)
