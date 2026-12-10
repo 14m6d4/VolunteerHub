@@ -11,48 +11,18 @@
  */
 import assert from 'node:assert/strict';
 import 'dotenv/config';
-import { eq, like } from 'drizzle-orm';
-import app from '../app.ts';
+import { eq } from 'drizzle-orm';
 import { db } from '../db/client.ts';
 import { pushSubscriptions, users } from '../db/schema.ts';
 import { seedAdminUser } from '../services/user.service.ts';
-import { hashPassword } from '../utils/password.util.ts';
 import { DEMO_EMAIL_DOMAIN } from '../utils/demo.util.ts';
-import { createAccessToken } from '../utils/jwt.util.ts';
-import { UserRole } from '../types/user.ts';
+import { startApp, check, report, skip, call, mkUser, cleanup, stamp, PASSWORD } from './lib/harness.ts';
 
-const stamp = Date.now();
-const server = app.listen(0);
-await new Promise((r) => server.once('listening', r));
-const { port } = server.address() as { port: number };
-const base = `http://127.0.0.1:${port}`;
+const { base } = await startApp();
 
 const json = { 'Content-Type': 'application/json' };
-// The rate limiter keys on CF-Connecting-IP. Rate limiting is covered by
-// smoke:security; here every request gets its own caller so it never interferes.
+// For the raw fetch below, which needs the response headers.
 let caller = 0;
-const call = async (method: string, path: string, body?: unknown, token?: string) => {
-  const res = await fetch(`${base}${path}`, {
-    method,
-    headers: { ...json, 'CF-Connecting-IP': `10.0.${caller >> 8}.${caller++ & 255}`, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const text = await res.text();
-  let data: any;
-  try { data = JSON.parse(text); } catch { data = text; }
-  return { status: res.status, data };
-};
-
-const out: string[] = [];
-const check = async (name: string, fn: () => Promise<void>) => {
-  try {
-    await fn();
-    out.push(`  PASS  ${name}`);
-  } catch (e) {
-    out.push(`  FAIL  ${name}: ${(e as Error).message}`);
-    process.exitCode = 1;
-  }
-};
 
 // OTPs only ever travel by email, so the one thing read behind the API is the code.
 const otpFor = async (email: string) => {
@@ -61,18 +31,9 @@ const otpFor = async (email: string) => {
   return row.otp;
 };
 
-const PASSWORD = 'Passw0rdLong1';
 const mail = (n: string) => `zz_${n}_${stamp}@test.local`;
 const uname = (n: string) => `zz_${n}_${stamp}`;
 
-const mkUser = async (n: string, role: 'volunteer' | 'manager' | 'admin', password = PASSWORD, email = mail(n)) => {
-  const [row] = await db.insert(users).values({
-    username: uname(n), email, passwordHash: await hashPassword(password), name: n,
-    birthdate: new Date('1990-01-01'), role, isVerified: true,
-  }).returning();
-  const token = createAccessToken({ id: row!.id, email: row!.email, role: role as UserRole });
-  return { id: row!.id, token };
-};
 const rowOf = async (id: string) => (await db.select().from(users).where(eq(users.id, id)))[0];
 
 // --- sign-up, verification, login ----------------------------------------
@@ -166,7 +127,7 @@ await check('register, verify OTP, log in and read /auth/me', async () => {
 await check('admin seeding creates one admin from env, only when none exists', async () => {
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.role, 'admin')).limit(1);
   if (existing) {
-    out.push('  SKIP  admin seeding: this database already has an admin');
+    skip('admin seeding: this database already has an admin');
     return;
   }
   process.env.SEED_ADMIN_EMAIL = mail('seed');
@@ -185,7 +146,7 @@ await check('admin seeding creates one admin from env, only when none exists', a
 
 // --- vertical: a volunteer against the admin routes ---------------------
 
-const admin = await mkUser('admin', 'admin', 'OriginalAdminPw1');
+const admin = await mkUser('admin', 'admin', { password: 'OriginalAdminPw1' });
 const vol = await mkUser('vol', 'volunteer');
 
 await check('volunteer cannot promote itself to admin', async () => {
@@ -331,7 +292,7 @@ await check('profile edit: fields, password change and username clash', async ()
 
 await check('a demo account cannot change its password or username, but edits the rest', async () => {
   const demoMail = `zz_demo_${stamp}@${DEMO_EMAIL_DOMAIN}`;
-  const demo = await mkUser('demo', 'volunteer', PASSWORD, demoMail);
+  const demo = await mkUser('demo', 'volunteer', { email: demoMail });
 
   const pw = await call('PATCH', '/api/users/profile/secure', { password: 'BrandNewPass1', currentPassword: PASSWORD }, demo.token);
   assert.equal(pw.status, 403, JSON.stringify(pw.data));
@@ -417,7 +378,7 @@ await check('demo login signs in as the fixed volunteer or manager, never admin,
     const missing = await call('POST', '/api/auth/demo-login', { role });
     assert.equal(missing.status, 404, JSON.stringify(missing.data));
     assert.equal(missing.data.message, 'Demo account not available');
-    await mkUser(`demo_${role}`, role as 'volunteer' | 'manager', PASSWORD, email);
+    await mkUser(`demo_${role}`, role as 'volunteer' | 'manager', { email });
   }
 
   for (const [role, email] of Object.entries(fixed)) {
@@ -458,9 +419,6 @@ await check('push subscriptions go with their user', async () => {
   assert.equal(left.length, 0, 'subscription outlived its user');
 });
 
-out.forEach((line) => console.log(line));
-console.log(process.exitCode ? 'USERS CHECK FAILED' : 'USERS CHECK PASSED');
+report('USERS CHECK');
 
-await db.delete(users).where(like(users.username, `zz\\_%\\_${stamp}`));
-server.close();
-process.exit(process.exitCode ?? 0);
+await cleanup();

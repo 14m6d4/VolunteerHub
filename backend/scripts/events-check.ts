@@ -10,59 +10,15 @@
  */
 import assert from 'node:assert/strict';
 import 'dotenv/config';
-import { eq, like } from 'drizzle-orm';
-import app from '../app.ts';
-import { closeDb, db } from '../db/client.ts';
-import { events, registrations, users } from '../db/schema.ts';
+import { eq } from 'drizzle-orm';
+import { db } from '../db/client.ts';
+import { events, registrations } from '../db/schema.ts';
 import { EventService } from '../services/event.service.ts';
-import { hashPassword } from '../utils/password.util.ts';
 import { DEMO_EMAIL_DOMAIN } from '../utils/demo.util.ts';
-import { createAccessToken } from '../utils/jwt.util.ts';
 import { UserRole } from '../types/user.ts';
+import { startApp, check, report, call, mkUser, mkApprovedEvent as harnessMkApprovedEvent, cleanup, stamp } from './lib/harness.ts';
 
-const stamp = Date.now();
-const server = app.listen(0);
-await new Promise((r) => server.once('listening', r));
-const { port } = server.address() as { port: number };
-const base = `http://127.0.0.1:${port}`;
-
-// Own caller per request so the rate limiter, which keys on CF-Connecting-IP, never interferes.
-let caller = 0;
-const call = async (method: string, path: string, body?: unknown, token?: string) => {
-  const res = await fetch(`${base}${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'CF-Connecting-IP': `10.1.${caller >> 8}.${caller++ & 255}`,
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const text = await res.text();
-  let data: any;
-  try { data = JSON.parse(text); } catch { data = text; }
-  return { status: res.status, data };
-};
-
-const out: string[] = [];
-const check = async (name: string, fn: () => Promise<void>) => {
-  try {
-    await fn();
-    out.push(`  PASS  ${name}`);
-  } catch (e) {
-    out.push(`  FAIL  ${name}: ${(e as Error).message}`);
-    process.exitCode = 1;
-  }
-};
-
-const PASSWORD = 'Passw0rdLong1';
-const mkUser = async (n: string, role: 'volunteer' | 'manager' | 'admin', email = `zz_${n}_${stamp}@test.local`) => {
-  const [row] = await db.insert(users).values({
-    username: `zz_${n}_${stamp}`, email, passwordHash: await hashPassword(PASSWORD),
-    name: n, birthdate: new Date('1990-01-01'), role, isVerified: true,
-  }).returning();
-  return { id: row!.id, token: createAccessToken({ id: row!.id, email: row!.email, role: role as UserRole }) };
-};
+await startApp('10.1');
 
 const admin = await mkUser('admin', 'admin');
 const mgr = await mkUser('mgr', 'manager');
@@ -75,17 +31,7 @@ const DAY = 864e5;
 const inDays = (d: number) => new Date(Date.now() + d * DAY).toISOString();
 const title = (n: string) => `zz_${n}_${stamp}`;
 
-/** Creates through the API as a manager, then has the admin approve it. */
-const mkApprovedEvent = async (n: string, extra: Record<string, unknown> = {}) => {
-  const created = await call('POST', '/api/events', {
-    title: title(n), startAt: inDays(3), endAt: inDays(4), location: 'Hanoi', ...extra,
-  }, mgr.token);
-  assert.equal(created.status, 201, JSON.stringify(created.data));
-  const id: string = created.data.data._id;
-  const approved = await call('PATCH', `/api/events/${id}/approve`, undefined, admin.token);
-  assert.equal(approved.status, 200, JSON.stringify(approved.data));
-  return id;
-};
+const mkApprovedEvent = (n: string, extra: Record<string, unknown> = {}) => harnessMkApprovedEvent(mgr, admin, n, extra);
 const eventRow = async (id: string) => (await db.select().from(events).where(eq(events.id, id)))[0]!;
 const regRow = async (id: string) => (await db.select().from(registrations).where(eq(registrations.id, id)))[0];
 
@@ -410,7 +356,7 @@ await check('deleting an event removes its registrations, and a manager takes th
 });
 
 await check('a demo manager cannot delete its own event', async () => {
-  const demo = await mkUser('demomgr', 'manager', `zz_demomgr_${stamp}@${DEMO_EMAIL_DOMAIN}`);
+  const demo = await mkUser('demomgr', 'manager', { email: `zz_demomgr_${stamp}@${DEMO_EMAIL_DOMAIN}` });
   const [ev] = await db.insert(events).values({ title: title('demo'), startAt: new Date(Date.now() + DAY), managerId: demo.id }).returning();
   const del = await call('DELETE', `/api/events/${ev!.id}`, undefined, demo.token);
   assert.equal(del.status, 403, JSON.stringify(del.data));
@@ -418,11 +364,7 @@ await check('a demo manager cannot delete its own event', async () => {
   assert.equal((await db.select().from(events).where(eq(events.id, ev!.id))).length, 1, 'event is still there');
 });
 
-out.forEach((line) => console.log(line));
-console.log(process.exitCode ? 'EVENTS CHECK FAILED' : 'EVENTS CHECK PASSED');
+report('EVENTS CHECK');
 
 // Events and registrations go with their managers and volunteers.
-await db.delete(users).where(like(users.username, `zz\\_%\\_${stamp}`));
-server.close();
-await closeDb();
-process.exit();
+await cleanup();

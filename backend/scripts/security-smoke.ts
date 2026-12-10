@@ -12,32 +12,17 @@ import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 import createHttpError from 'http-errors';
 import jwt from 'jsonwebtoken';
-import { and, eq, like } from 'drizzle-orm';
-import app from '../app.ts';
-import { closeDb, db } from '../db/client.ts';
+import { and, eq } from 'drizzle-orm';
+import { db } from '../db/client.ts';
 import { reports, users } from '../db/schema.ts';
 import errorHandler from '../middlewares/error.middleware.ts';
 import { MAX_OTP_ATTEMPTS, resetPasswordWithOtp, verifyPasswordResetOtp } from '../services/auth.service.ts';
 import { UserRole } from '../types/user.ts';
 import AppError from '../utils/appError.ts';
 import { createAccessToken, createRefreshToken } from '../utils/jwt.util.ts';
-import { hashPassword } from '../utils/password.util.ts';
+import { startApp, check, report, mkUser as harnessMkUser, cleanup, stamp } from './lib/harness.ts';
 
-const server = app.listen(0);
-await new Promise((r) => server.once('listening', r));
-const { port } = server.address() as { port: number };
-const base = `http://127.0.0.1:${port}`;
-
-const results: string[] = [];
-const check = async (name: string, fn: () => Promise<void>) => {
-    try {
-        await fn();
-        results.push(`  PASS  ${name}`);
-    } catch (err) {
-        results.push(`  FAIL  ${name}: ${(err as Error).message}`);
-        process.exitCode = 1;
-    }
-};
+const { base } = await startApp();
 
 await check('helmet sets nosniff', async () => {
     const res = await fetch(`${base}/api/events/does-not-exist`);
@@ -163,22 +148,7 @@ await check('rotating X-Forwarded-For does not reset the limit', async () => {
 
 // --- cases that need accounts of their own -------------------------------
 
-const stamp = Date.now();
-const mkUser = async (n: string, extra: Partial<typeof users.$inferInsert> = {}) => {
-    const [row] = await db.insert(users).values({
-        username: `zz_${n}_${stamp}`,
-        email: `zz_${n}_${stamp}@test.local`,
-        passwordHash: await hashPassword('Passw0rdLong1'),
-        name: n,
-        birthdate: new Date('1990-01-01'),
-        role: UserRole.Volunteer,
-        isVerified: true,
-        isActive: true,
-        authProvider: 'local',
-        ...extra,
-    }).returning();
-    return row!;
-};
+const mkUser = (n: string, extra: Partial<typeof users.$inferInsert> = {}) => harnessMkUser(n, UserRole.Volunteer, extra);
 const holder = await mkUser('holder');
 const claims = { id: holder.id, email: holder.email, role: UserRole.Volunteer };
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
@@ -339,8 +309,5 @@ await check('in production an unexpected error keeps its message out of the resp
     assert.equal(respond(driverError).body.message, driverError.message, 'development still shows it');
 });
 
-console.log(results.join('\n'));
-console.log(process.exitCode ? '\nSECURITY SMOKE FAILED' : '\nSECURITY SMOKE PASSED');
-await db.delete(users).where(like(users.username, `zz\\_%\\_${stamp}`));
-server.close();
-await closeDb();
+report('SECURITY SMOKE');
+await cleanup();

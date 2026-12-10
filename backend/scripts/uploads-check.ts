@@ -11,37 +11,19 @@ import 'dotenv/config';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { like } from 'drizzle-orm';
 import sharp from 'sharp';
+import { startApp, check, report, mkUser, cleanup } from './lib/harness.ts';
 
 // Read by image.service on import, so it has to be set before the app loads.
+// The harness imports the app only in startApp(), after this.
 const dir = await mkdtemp(path.join(tmpdir(), 'vh-uploads-'));
 process.env.UPLOADS_DIR = dir;
 
-const { default: app } = await import('../app.ts');
-const { closeDb, db } = await import('../db/client.ts');
-const { users } = await import('../db/schema.ts');
+const { db } = await import('../db/client.ts');
 const { saveImage, deleteImages } = await import('../services/image.service.ts');
-const { hashPassword } = await import('../utils/password.util.ts');
-const { createAccessToken } = await import('../utils/jwt.util.ts');
 const { UserRole } = await import('../types/user.ts');
 
-const stamp = Date.now();
-const server = app.listen(0);
-await new Promise((r) => server.once('listening', r));
-const { port } = server.address() as { port: number };
-const base = `http://127.0.0.1:${port}`;
-
-const out: string[] = [];
-const check = async (name: string, fn: () => Promise<void>) => {
-  try {
-    await fn();
-    out.push(`  PASS  ${name}`);
-  } catch (e) {
-    out.push(`  FAIL  ${name}: ${(e as Error).message}`);
-    process.exitCode = 1;
-  }
-};
+const { base } = await startApp();
 
 const files = async () => (await readdir(dir)).sort();
 const fileOf = (url: string) => path.join(dir, path.basename(url));
@@ -82,11 +64,7 @@ await check('deleteImages removes our files and ignores everything else', async 
   assert.ok(!(await files()).includes(path.basename(url)));
 });
 
-const [row] = await db.insert(users).values({
-  username: `zz_up_${stamp}`, email: `zz_up_${stamp}@test.local`, passwordHash: await hashPassword('Passw0rdLong1'),
-  name: 'up', birthdate: new Date('1990-01-01'), role: UserRole.Volunteer, isVerified: true,
-}).returning();
-const token = createAccessToken({ id: row!.id, email: row!.email, role: UserRole.Volunteer });
+const { token } = await mkUser('up', UserRole.Volunteer);
 
 const postImage = (bytes: Buffer) => {
   const form = new FormData();
@@ -123,16 +101,8 @@ await check('a post image is served from /uploads and deleted with its post', as
 
 // --- Profile picture life and user deletion (#86) ---
 {
-  const { events } = await import('../db/schema.ts');
+  const { events, users } = await import('../db/schema.ts');
   const { eq } = await import('drizzle-orm');
-  const mkUser = async (tag: string, role = UserRole.Volunteer, profilePicture?: string) => {
-    const [u] = await db.insert(users).values({
-      username: `zz_${tag}_${stamp}`, email: `zz_${tag}_${stamp}@test.local`,
-      passwordHash: await hashPassword('Passw0rdLong1'), name: tag, birthdate: new Date('1990-01-01'),
-      role, isVerified: true, profilePicture,
-    }).returning();
-    return { id: u!.id, token: createAccessToken({ id: u!.id, email: u!.email, role }) };
-  };
   let ip = 0;
   const call = (method: string, url: string, token: string, body?: unknown) => fetch(`${base}${url}`, {
     method, body: JSON.stringify(body ?? {}),
@@ -143,7 +113,7 @@ await check('a post image is served from /uploads and deleted with its post', as
   const pictureOf = async (id: string) => (await db.select().from(users).where(eq(users.id, id)))[0]!.profilePicture!;
 
   await check('replacing a Profile picture serves the new file and removes the old one; an empty string clears it', async () => {
-    const u = await mkUser('pp');
+    const u = await mkUser('pp', UserRole.Volunteer);
     let res = await patchProfile(u.token, { profilePicture: dataUrl(photo) });
     assert.equal(res.status, 200, await res.clone().text());
     const first = await pictureOf(u.id);
@@ -162,7 +132,7 @@ await check('a post image is served from /uploads and deleted with its post', as
   });
 
   await check('a wrong current password with a non-image data URL is 401 and stores nothing', async () => {
-    const u = await mkUser('pw');
+    const u = await mkUser('pw', UserRole.Volunteer);
     const before = await files();
     const res = await patchProfile(u.token, {
       profilePicture: 'data:image/png;base64,bm90IGFuIGltYWdl', password: 'NewPassw0rd1', currentPassword: 'wrong-password',
@@ -172,7 +142,7 @@ await check('a post image is served from /uploads and deleted with its post', as
   });
 
   await check('a Profile picture over 2 MB is refused with 413 and a clear message', async () => {
-    const u = await mkUser('big');
+    const u = await mkUser('big', UserRole.Volunteer);
     const res = await patchProfile(u.token, { profilePicture: dataUrl(Buffer.alloc(2 * 1024 * 1024 + 1)) });
     assert.equal(res.status, 413);
     assert.match(((await res.json()) as { message: string }).message, /2 MB/);
@@ -180,7 +150,7 @@ await check('a post image is served from /uploads and deleted with its post', as
 
   await check('deleting a user removes their Profile picture, event Cover images and post images', async () => {
     const admin = await mkUser('adm', UserRole.Admin);
-    const victim = await mkUser('del', UserRole.Manager, await saveImage(photo));
+    const victim = await mkUser('del', UserRole.Manager, { profilePicture: await saveImage(photo) });
     const cover = await saveImage(photo);
     await db.insert(events).values({ title: 'zz', startAt: new Date(), managerId: victim.id, image: cover });
     const form = new FormData();
@@ -206,14 +176,7 @@ await check('a post image is served from /uploads and deleted with its post', as
 {
   const { events, posts } = await import('../db/schema.ts');
   const { eq } = await import('drizzle-orm');
-  const mkManager = async (tag: string) => {
-    const [u] = await db.insert(users).values({
-      username: `zz_cv${tag}_${stamp}`, email: `zz_cv${tag}_${stamp}@test.local`,
-      passwordHash: await hashPassword('Passw0rdLong1'), name: tag, birthdate: new Date('1990-01-01'),
-      role: UserRole.Manager, isVerified: true,
-    }).returning();
-    return { id: u!.id, token: createAccessToken({ id: u!.id, email: u!.email, role: UserRole.Manager }) };
-  };
+  const mkManager = (tag: string) => mkUser(`cv${tag}`, UserRole.Manager);
   const owner = await mkManager('own');
   const outsider = await mkManager('out');
   let ip = 0;
@@ -300,11 +263,7 @@ await check('a post image is served from /uploads and deleted with its post', as
   });
 }
 
-out.forEach((line) => console.log(line));
-console.log(process.exitCode ? 'UPLOADS CHECK FAILED' : 'UPLOADS CHECK PASSED');
+report('UPLOADS CHECK');
 
-await db.delete(users).where(like(users.username, `zz\\_%\\_${stamp}`));
 await rm(dir, { recursive: true, force: true });
-server.close();
-await closeDb();
-process.exit();
+await cleanup();

@@ -8,59 +8,11 @@
  */
 import assert from 'node:assert/strict';
 import 'dotenv/config';
-import { like } from 'drizzle-orm';
-import app from '../app.ts';
-import { closeDb, db } from '../db/client.ts';
-import { registrations, users } from '../db/schema.ts';
-import { hashPassword } from '../utils/password.util.ts';
-import { createAccessToken } from '../utils/jwt.util.ts';
-import { UserRole } from '../types/user.ts';
 import { NotificationType } from '../types/notification.ts';
 import { notify } from '../services/notification.service.ts';
+import { startApp, check, report, call, mkUser, mkApprovedEvent as harnessMkApprovedEvent, mkPost, cleanup, stamp } from './lib/harness.ts';
 
-const stamp = Date.now();
-const server = app.listen(0);
-await new Promise((r) => server.once('listening', r));
-const { port } = server.address() as { port: number };
-const base = `http://127.0.0.1:${port}`;
-
-// Own caller per request so the rate limiter, which keys on CF-Connecting-IP, never interferes.
-let caller = 0;
-const call = async (method: string, path: string, body?: unknown, token?: string) => {
-  const res = await fetch(`${base}${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'CF-Connecting-IP': `10.3.${caller >> 8}.${caller++ & 255}`,
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const text = await res.text();
-  let data: any;
-  try { data = JSON.parse(text); } catch { data = text; }
-  return { status: res.status, data };
-};
-
-const out: string[] = [];
-const check = async (name: string, fn: () => Promise<void>) => {
-  try {
-    await fn();
-    out.push(`  PASS  ${name}`);
-  } catch (e) {
-    out.push(`  FAIL  ${name}: ${(e as Error).message}`);
-    process.exitCode = 1;
-  }
-};
-
-const PASSWORD = 'Passw0rdLong1';
-const mkUser = async (n: string, role: 'volunteer' | 'manager' | 'admin') => {
-  const [row] = await db.insert(users).values({
-    username: `zz_${n}_${stamp}`, email: `zz_${n}_${stamp}@test.local`, passwordHash: await hashPassword(PASSWORD),
-    name: n, birthdate: new Date('1990-01-01'), role, isVerified: true,
-  }).returning();
-  return { id: row!.id, token: createAccessToken({ id: row!.id, email: row!.email, role: role as UserRole }) };
-};
+await startApp('10.3');
 
 const admin = await mkUser('admin', 'admin');
 const mgr = await mkUser('mgr', 'manager');
@@ -72,25 +24,7 @@ const DAY = 864e5;
 const inDays = (d: number) => new Date(Date.now() + d * DAY).toISOString();
 const NO_SUCH_ID = '00000000-0000-4000-8000-000000000000';
 
-/** Creates through the API as a manager, then has the admin approve it. */
-const mkApprovedEvent = async (n: string) => {
-  const created = await call('POST', '/api/events', {
-    title: `zz_${n}_${stamp}`, startAt: inDays(3), endAt: inDays(4), location: 'Hanoi',
-  }, mgr.token);
-  assert.equal(created.status, 201, JSON.stringify(created.data));
-  const id: string = created.data.data._id;
-  const approved = await call('PATCH', `/api/events/${id}/approve`, undefined, admin.token);
-  assert.equal(approved.status, 200, JSON.stringify(approved.data));
-  return id;
-};
-
-/** Only members post to an event, so the author becomes one first (a direct row, once). */
-const mkPost = async (eventId: string, who: { id: string; token: string }, content = 'hello') => {
-  await db.insert(registrations).values({ eventId, volunteerId: who.id, status: 'approved' }).onConflictDoNothing();
-  const res = await call('POST', '/api/posts', { eventId, content }, who.token);
-  assert.equal(res.status, 201, JSON.stringify(res.data));
-  return res.data.data._id as string;
-};
+const mkApprovedEvent = (n: string) => harnessMkApprovedEvent(mgr, admin, n);
 
 // --- notifications --------------------------------------------------------
 
@@ -578,11 +512,7 @@ await check('analytics count what the platform holds, per month for the last yea
   assert.equal(finished.statistics.completedEvents - after.statistics.completedEvents, 1);
 });
 
-out.forEach((line) => console.log(line));
-console.log(process.exitCode ? 'NOTIFICATIONS CHECK FAILED' : 'NOTIFICATIONS CHECK PASSED');
+report('NOTIFICATIONS CHECK');
 
 // Notifications, reports and everything else hang off their users.
-await db.delete(users).where(like(users.username, `zz\\_%\\_${stamp}`));
-server.close();
-await closeDb();
-process.exit();
+await cleanup();

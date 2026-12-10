@@ -15,28 +15,15 @@
  */
 import assert from 'node:assert/strict';
 import 'dotenv/config';
-import { and, eq, inArray, like } from 'drizzle-orm';
-import app from '../app.ts';
-import { closeDb, db } from '../db/client.ts';
-import { events, notifications, registrations, users } from '../db/schema.ts';
+import { and, eq, inArray } from 'drizzle-orm';
+import { db } from '../db/client.ts';
+import { events, notifications, registrations } from '../db/schema.ts';
 import { sendDueReminders, type ReminderEmailSender } from '../services/reminder.service.ts';
 import type { EventReminderEmail } from '../services/email.service.ts';
 import { UserRole } from '../types/user.ts';
 import { buildCalendar, escapeText, foldLine, formatUtc, icsFilename, type IcsEvent } from '../utils/ics.util.ts';
-import { createAccessToken } from '../utils/jwt.util.ts';
-import { hashPassword } from '../utils/password.util.ts';
+import { startApp, check, report, mkUser, mkEvent as harnessMkEvent, mkMember, cleanup, stamp } from './lib/harness.ts';
 
-const stamp = Date.now();
-const out: string[] = [];
-const check = async (name: string, fn: () => Promise<void> | void) => {
-  try {
-    await fn();
-    out.push(`  PASS  ${name}`);
-  } catch (e) {
-    out.push(`  FAIL  ${name}: ${(e as Error).message}`);
-    process.exitCode = 1;
-  }
-};
 
 /** The content lines of an .ics, unfolded (RFC 5545 3.1). */
 const unfold = (ics: string) => ics.replace(/\r\n /g, '').split('\r\n').filter(Boolean);
@@ -127,35 +114,18 @@ await check('file names are ASCII slugs', () => {
 
 // --- fixtures ---------------------------------------------------------------
 
-const mkUser = async (n: string, role: UserRole, extra: Partial<typeof users.$inferInsert> = {}) => {
-  const [row] = await db.insert(users).values({
-    username: `zz_${n}_${stamp}`, email: `zz_${n}_${stamp}@test.local`, passwordHash: await hashPassword('Passw0rdLong1'),
-    name: n, birthdate: new Date('1990-01-01'), role, isVerified: true, ...extra,
-  }).returning();
-  return { ...row!, token: createAccessToken({ id: row!.id, email: row!.email, role }) };
-};
 const HOUR = 36e5;
-const mkEvent = async (title: string, startAt: Date, extra: Partial<typeof events.$inferInsert> = {}) => {
-  const [row] = await db.insert(events).values({
-    title: `zz_${title}_${stamp}`, location: 'Hanoi', startAt, endAt: new Date(startAt.getTime() + 2 * HOUR),
-    managerId: mgr.id, status: 'approved', ...extra,
-  }).returning();
-  return row!;
-};
-const mkReg = async (eventId: string, volunteerId: string, status: 'pending' | 'approved' = 'approved') => {
-  const [row] = await db.insert(registrations).values({ eventId, volunteerId, status }).returning();
-  return row!;
-};
+const mkEvent = (title: string, startAt: Date, extra: Partial<typeof events.$inferInsert> = {}) =>
+  harnessMkEvent(mgr.id, { title: `zz_${title}_${stamp}`, startAt, endAt: new Date(startAt.getTime() + 2 * HOUR), ...extra });
+const mkReg = async (eventId: string, volunteerId: string, status: 'pending' | 'approved' = 'approved') =>
+  (await mkMember(eventId, volunteerId, status))!;
 
 const mgr = await mkUser('mgr', UserRole.Manager);
 const vol = await mkUser('vol', UserRole.Volunteer);
 const pendingVol = await mkUser('pendingvol', UserRole.Volunteer);
 const outsider = await mkUser('outsider', UserRole.Volunteer);
 
-const server = app.listen(0);
-await new Promise((r) => server.once('listening', r));
-const { port } = server.address() as { port: number };
-const base = `http://127.0.0.1:${port}`;
+const { base } = await startApp();
 const get = async (path: string, token?: string) => {
   const res = await fetch(`${base}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   return { status: res.status, headers: res.headers, text: await res.text() };
@@ -348,11 +318,7 @@ await check('moving the start time re-arms the reminder', async () => {
   assert.deepEqual(await reminderRow(reg.id), FAKE_NOW);
 });
 
-out.forEach((line) => console.log(line));
-console.log(process.exitCode ? 'CALENDAR CHECK FAILED' : 'CALENDAR CHECK PASSED');
+report('CALENDAR CHECK');
 
 // Events, registrations and notifications go with their managers and volunteers.
-await db.delete(users).where(like(users.username, `zz\\_%\\_${stamp}`));
-server.close();
-await closeDb();
-process.exit();
+await cleanup();

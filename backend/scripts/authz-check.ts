@@ -16,60 +16,37 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import 'dotenv/config';
-import { eq, like } from 'drizzle-orm';
-import app from '../app.ts';
-import { closeDb, db } from '../db/client.ts';
+import { eq } from 'drizzle-orm';
+import { db } from '../db/client.ts';
 import { comments, events, notifications, posts, registrations, reports, users } from '../db/schema.ts';
 import { UPLOADS_DIR } from '../services/image.service.ts';
 import { UserRole } from '../types/user.ts';
 import { createAccessToken } from '../utils/jwt.util.ts';
-import { comparePassword, hashPassword } from '../utils/password.util.ts';
+import { comparePassword } from '../utils/password.util.ts';
+import { startApp, check, report, mkUser, mkEvent, mkMember, cleanup, stamp } from './lib/harness.ts';
 
 
-const stamp = Date.now();
-const mkUser = async (n: string, role: UserRole, password = 'Passw0rdLong1') => {
-  const [row] = await db.insert(users).values({
-    username: `zz_${n}_${stamp}`,
-    email: `zz_${n}_${stamp}@test.local`,
-    passwordHash: await hashPassword(password),
-    name: n,
-    birthdate: new Date('1990-01-01'),
-    role,
-    isVerified: true,
-    isActive: true,
-    authProvider: 'local',
-  }).returning();
-  return row!;
-};
 const userRow = async (id: string) => (await db.select().from(users).where(eq(users.id, id)))[0];
 const eventRow = async (id: string) => (await db.select().from(events).where(eq(events.id, id)))[0];
 const regRow = async (id: string) => (await db.select().from(registrations).where(eq(registrations.id, id)))[0];
 
-const victimAdmin = await mkUser('admin', UserRole.Admin, 'OriginalAdminPw1');
+const victimAdmin = await mkUser('admin', UserRole.Admin, { password: 'OriginalAdminPw1' });
 const attacker = await mkUser('vol', UserRole.Volunteer);
 const victimMgr = await mkUser('victimmgr', UserRole.Manager);
 const evilMgr = await mkUser('evilmgr', UserRole.Manager);
 
-const [victimEvent] = await db.insert(events).values({
+const victimEvent = await mkEvent(victimMgr.id, {
   title: 'Victim Event',
   description: 'd',
   location: 'l',
   startAt: new Date(Date.now() + 864e5),
   endAt: new Date(Date.now() + 9e7),
-  managerId: victimMgr.id,
   status: 'pending',
   isPublic: true,
-}).returning();
-const [victimReg] = await db.insert(registrations).values({
-  eventId: victimEvent!.id,
-  volunteerId: attacker.id,
-  status: 'pending',
-}).returning();
+});
+const victimReg = await mkMember(victimEvent.id, attacker.id, 'pending');
 
-const server = app.listen(0);
-await new Promise((r) => server.once('listening', r));
-const { port } = server.address() as { port: number };
-const base = `http://127.0.0.1:${port}`;
+const { base } = await startApp();
 
 const auth = (u: typeof attacker) => ({
   'Content-Type': 'application/json',
@@ -77,17 +54,6 @@ const auth = (u: typeof attacker) => ({
 });
 const H = auth(attacker);
 const EH = auth(evilMgr);
-
-const out: string[] = [];
-const check = async (name: string, fn: () => Promise<void>) => {
-  try {
-    await fn();
-    out.push(`  PASS  ${name}`);
-  } catch (e) {
-    out.push(`  FAIL  ${name}: ${(e as Error).message}`);
-    process.exitCode = 1;
-  }
-};
 
 // --- vertical: volunteer against the admin routes ------------------------
 
@@ -480,12 +446,8 @@ await check('banned user is rejected mid-session', async () => {
   assert.equal(res.status, 403, 'existing token still worked after the ban');
 });
 
-out.forEach((line) => console.log(line));
-console.log(process.exitCode ? 'AUTHZ CHECK FAILED' : 'AUTHZ CHECK PASSED');
+report('AUTHZ CHECK');
 
 // Events and registrations go with their managers and volunteers, reports with their reporter.
-await db.delete(users).where(like(users.username, `zz\\_%\\_${stamp}`));
 await rm(path.join(UPLOADS_DIR, imageName), { force: true });
-server.close();
-await closeDb();
-process.exit();
+await cleanup();
