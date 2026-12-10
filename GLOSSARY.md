@@ -24,6 +24,10 @@ _Avoid_: Participant, attendee, joined, approved member
 A shared account that anyone can sign in to in order to try the platform, as a volunteer or a manager. Its data is restored regularly, so it cannot do anything that would spoil it for the next visitor. There is no demo admin.
 _Avoid_: Test account, guest account
 
+**Published event**:
+An event anyone can see: approved or finished. An event that is not published is seen only by its moderators and, once cancelled, by its members.
+_Avoid_: Public event, live event
+
 **Discussion**:
 The board attached to an event where its members and moderators post, and users comment on the posts. Every event has exactly one, and it goes away with the event.
 _Avoid_: Group, forum, channel
