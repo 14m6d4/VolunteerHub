@@ -28,7 +28,6 @@ In development `tsx` runs the TypeScript sources directly. Production runs the `
 | Auth | `/api/auth` | sign-up, email verification codes, login, password reset, current user |
 | Events | `/api/events` | listing, create, edit, delete, admin approval, completion, one event's `.ics` |
 | Registrations | `/api/register` | sign up for or leave an event; approve, reject or remove a volunteer; your events' `.ics` |
-| Discussions | `/api/groups` | the posts in an event's discussion |
 | Posts | `/api/posts` | create with an image, like, delete, read one |
 | Comments | `/api/comments` | comment on a post, delete |
 | Feed | `/api/feed` | the personal feed |
@@ -85,4 +84,4 @@ Both need the `Bearer` token, so the frontend fetches the file and hands it to t
 
 ## Data
 
-PostgreSQL holds every domain; the move from MongoDB is recorded in [ADR 0001](adr/0001-move-from-mongodb-to-postgresql.md). Each event has one discussion, which is deleted with it. A post belongs to an event, to a discussion, or to neither, and goes away with its parent. The words used for these concepts are defined in the [glossary](../GLOSSARY.md).
+PostgreSQL holds every domain; the move from MongoDB is recorded in [ADR 0001](adr/0001-move-from-mongodb-to-postgresql.md). Each event has one discussion, which is deleted with it. A post belongs to an event or to none, and goes away with its event; an event's discussion is the posts with its `eventId`. The words used for these concepts are defined in the [glossary](../GLOSSARY.md).

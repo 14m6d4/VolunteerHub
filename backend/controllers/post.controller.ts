@@ -24,18 +24,6 @@ export const PostController = {
         }
     },
 
-    async getByDiscussion(req: Request, res: Response, next: NextFunction) {
-        try {
-            const posts = await PostService.getPostsByDiscussion(
-                req.params.discussionId as string,
-                { id: (req.user as any)._id.toString(), role: (req.user as any).role }
-            );
-            res.json({ success: true, data: posts });
-        } catch (err) {
-            next(err);
-        }
-    },
-
     async like(req: Request, res: Response, next: NextFunction) {
         try {
             const post = await PostService.likePost(

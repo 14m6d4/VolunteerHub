@@ -1,12 +1,12 @@
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { db } from "../db/client.ts";
-import { discussions, events, posts, reports, reportStatus, users } from "../db/schema.ts";
+import { events, posts, reports, reportStatus, users } from "../db/schema.ts";
 import { NotificationType } from "../types/notification.ts";
 import { ReportTargetType, type ReportStatus } from "../types/report.ts";
 import { UserRole } from "../types/user.ts";
 import { getEventRow } from "../utils/event.util.ts";
-import { eventIdOfPost, getPostRow } from "../utils/post.util.ts";
+import { getPostRow } from "../utils/post.util.ts";
 import { toReport } from "../utils/report.util.ts";
 import { isUuid, toLean } from "../utils/user.util.ts";
 import { type Actor, ModerationService } from "./moderation.service.ts";
@@ -36,12 +36,10 @@ const postReportsOf = (postIds: string[]) =>
         ? listReports(and(eq(reports.targetType, ReportTargetType.Post), inArray(reports.targetId, postIds)))
         : [];
 
-/** The posts of these events, on the event itself or in its discussion. */
+/** The posts of these events. */
 async function postIdsOf(eventIds: string[]) {
     if (!eventIds.length) return [];
-    const inDiscussion = db.select({ id: discussions.id }).from(discussions).where(inArray(discussions.eventId, eventIds));
-    return (await db.select({ id: posts.id }).from(posts)
-        .where(or(inArray(posts.eventId, eventIds), inArray(posts.discussionId, inDiscussion)))).map((p) => p.id);
+    return (await db.select({ id: posts.id }).from(posts).where(inArray(posts.eventId, eventIds))).map((p) => p.id);
 }
 
 /** Reports of the given kinds, optionally of one status, each with a summary of what it points at. */
@@ -105,7 +103,7 @@ export const ReportService = {
 
         // The post's event's moderators, or only the admins for a post outside any event.
         await notify({ moderatorsOf: { post } }, NotificationType.POST_REPORTED,
-            { postId: post.id, eventId: await eventIdOfPost(post) ?? null, reason, reportId: report.id }, reporterId);
+            { postId: post.id, eventId: post.eventId, reason, reportId: report.id }, reporterId);
 
         return toReport(report);
     },

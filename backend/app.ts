@@ -9,7 +9,6 @@ import type { Application } from "express";
 import { db } from "./db/client.ts";
 import authRoutes from './routes/auth.routes.ts'
 import eventRoutes from "./routes/event.routes.ts";
-import discussionRoutes from "./routes/discussion.routes.ts";
 import registrationRoutes from "./routes/registration.routes.ts";
 import userRoutes from './routes/user.routes.ts';
 import friendshipRoutes from './routes/friendship.routes.ts';
@@ -88,7 +87,6 @@ app.get('/api/health', async (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use("/api/events", eventRoutes);
-app.use("/api/groups", discussionRoutes);
 app.use("/api/users/friends", friendshipRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/register", registrationRoutes);

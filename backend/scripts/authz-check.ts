@@ -19,7 +19,7 @@ import 'dotenv/config';
 import { eq, like } from 'drizzle-orm';
 import app from '../app.ts';
 import { closeDb, db } from '../db/client.ts';
-import { comments, discussions, events, notifications, posts, registrations, reports, users } from '../db/schema.ts';
+import { comments, events, notifications, posts, registrations, reports, users } from '../db/schema.ts';
 import { UPLOADS_DIR } from '../services/image.service.ts';
 import { UserRole } from '../types/user.ts';
 import { createAccessToken } from '../utils/jwt.util.ts';
@@ -223,7 +223,7 @@ await check('pending events cannot be listed through a status list either', asyn
 
 // --- an event's content is moderated by its moderators only --------------
 
-const mkPost = async (at: { eventId?: string; discussionId?: string }) =>
+const mkPost = async (at: { eventId?: string }) =>
   (await db.insert(posts).values({ ...at, authorId: attacker.id, content: 'c' }).returning())[0]!.id;
 const postExists = async (id: string) => (await db.select().from(posts).where(eq(posts.id, id))).length === 1;
 const del = (path: string, u: typeof attacker) => fetch(`${base}${path}`, { method: 'DELETE', headers: auth(u) });
@@ -244,21 +244,6 @@ await check("a comment is deleted by its event's manager, not by a manager of an
   assert.ok(await exists(), 'comment was deleted');
   assert.equal((await del(`/api/comments/${comment!.id}`, victimMgr)).status, 200, 'event manager');
   assert.equal(await exists(), false);
-});
-
-await check("a post in an event's discussion is moderated by that event's manager", async () => {
-  const [discussion] = await db.insert(discussions).values({ eventId: victimEvent!.id }).returning();
-  const id = await mkPost({ discussionId: discussion!.id });
-  assert.equal((await del(`/api/posts/${id}`, evilMgr)).status, 403, 'manager of another event');
-  assert.ok(await postExists(id), 'post was deleted');
-  assert.equal((await del(`/api/posts/${id}`, victimMgr)).status, 200, 'event manager');
-  assert.equal(await postExists(id), false);
-});
-
-await check("a discussion's posts are listed to signed-in users only", async () => {
-  const [discussion] = await db.select().from(discussions).where(eq(discussions.eventId, victimEvent!.id));
-  assert.equal((await fetch(`${base}/api/groups/${discussion!.id}/posts`)).status, 401, 'anonymous caller');
-  assert.equal((await fetch(`${base}/api/groups/${discussion!.id}/posts`, { headers: auth(victimMgr) })).status, 200);
 });
 
 await check('a post in no event is deleted by its author or an admin only', async () => {
@@ -286,22 +271,19 @@ await check("a post is pinned by its event's moderators only, and only through i
   assert.equal(await pinned(), true);
 });
 
-await check('only members and moderators post to an event or its discussion', async () => {
-  const [discussion] = await db.select().from(discussions).where(eq(discussions.eventId, victimEvent!.id));
+await check('only members and moderators post to an event', async () => {
   const member = await mkUser('member', UserRole.Volunteer);
   const outsider = await mkUser('outsider', UserRole.Volunteer);
   await db.insert(registrations).values({ eventId: victimEvent!.id, volunteerId: member.id, status: 'approved' });
   const post = (u: typeof attacker, at: object) => fetch(`${base}/api/posts`, {
     method: 'POST', headers: auth(u), body: JSON.stringify({ ...at, content: 'c' }),
   });
-  for (const at of [{ eventId: victimEvent!.id }, { discussionId: discussion!.id }]) {
-    const where = Object.keys(at)[0];
-    assert.equal((await post(outsider, at)).status, 403, `non-member, ${where}`);
-    assert.equal((await post(attacker, at)).status, 403, `pending registrant, ${where}`);
-    assert.equal((await post(evilMgr, at)).status, 403, `manager of another event, ${where}`);
-    for (const [who, u] of [['member', member], ['event manager', victimMgr], ['admin', victimAdmin]] as const) {
-      assert.equal((await post(u, at)).status, 201, `${who}, ${where}`);
-    }
+  const at = { eventId: victimEvent!.id };
+  assert.equal((await post(outsider, at)).status, 403, 'non-member');
+  assert.equal((await post(attacker, at)).status, 403, 'pending registrant');
+  assert.equal((await post(evilMgr, at)).status, 403, 'manager of another event');
+  for (const [who, u] of [['member', member], ['event manager', victimMgr], ['admin', victimAdmin]] as const) {
+    assert.equal((await post(u, at)).status, 201, who);
   }
 });
 
@@ -395,9 +377,8 @@ await check('a report about a post in no event, or about a post that is gone, is
   assert.equal(await statusOf(gone), 'resolved');
 });
 
-await check("a report about a post in an event's discussion goes to that event's manager", async () => {
-  const [discussion] = await db.select().from(discussions).where(eq(discussions.eventId, victimEvent!.id));
-  const postId = await mkPost({ discussionId: discussion!.id });
+await check("a report about a post in an event goes to that event's manager", async () => {
+  const postId = await mkPost({ eventId: victimEvent!.id });
   const id = await fileReport('post', { postId });
   assert.ok((await listed('/api/report/admin/all', victimMgr)).some((r) => r._id === id), "in the event manager's list");
   assert.ok((await listed(`/api/report/event/${victimEvent!.id}/reports`, victimMgr)).some((r) => r._id === id), "in the event's list");
@@ -442,19 +423,17 @@ await check('admins see reports of every type, post reports included, and resolv
     cancelled: ['member', 'event manager', 'admin'],
   };
   for (const status of ['pending', 'cancelled', 'approved'] as const) {
-    await check(`a ${status} event is visible only to whom it should be, on all six routes`, async () => {
+    await check(`a ${status} event is visible only to whom it should be, on all five routes`, async () => {
       const [ev] = await db.insert(events).values({
         title: `zz vis ${status}`, startAt: new Date(Date.now() + 864e5), managerId: owner.id, status,
       }).returning();
       await db.insert(registrations).values({ eventId: ev!.id, volunteerId: member.id, status: 'approved' });
-      const [discussion] = await db.insert(discussions).values({ eventId: ev!.id }).returning();
       const postId = (await db.insert(posts).values({ eventId: ev!.id, authorId: owner.id, content: 'c' }).returning())[0]!.id;
       const routes: [string, boolean][] = [ // path, needs sign-in
         [`/api/events/${ev!.id}`, false],
         [`/api/events/${ev!.id}/posts`, false],
         [`/api/comments/post/${postId}`, false],
         [`/api/posts/${postId}`, true],
-        [`/api/groups/${discussion!.id}/posts`, true],
         [`/api/register/${ev!.id}`, true],
       ];
       for (const [who, u] of viewers) {
