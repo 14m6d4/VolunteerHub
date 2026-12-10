@@ -27,7 +27,8 @@ export const PostController = {
     async getByDiscussion(req: Request, res: Response, next: NextFunction) {
         try {
             const posts = await PostService.getPostsByDiscussion(
-                req.params.discussionId as string
+                req.params.discussionId as string,
+                { id: (req.user as any)._id.toString(), role: (req.user as any).role }
             );
             res.json({ success: true, data: posts });
         } catch (err) {
@@ -62,7 +63,8 @@ export const PostController = {
 
     async getById(req: Request, res: Response, next: NextFunction) {
         try {
-            const post = await PostService.getPostById(req.params.postId as string);
+            const post = await PostService.getPostById(req.params.postId as string,
+                { id: (req.user as any)._id.toString(), role: (req.user as any).role });
             res.json({ success: true, data: post });
         } catch (err) {
             next(err);

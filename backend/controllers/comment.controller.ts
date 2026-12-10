@@ -19,7 +19,7 @@ export const CommentController = {
     async getComments(req: Request, res: Response, next: NextFunction) {
         try {
             const postId = req.params.postId as string;
-            const comments = await CommentService.getCommentsByPost(postId);
+            const comments = await CommentService.getCommentsByPost(postId, req.user ? { id: (req.user as any)._id.toString(), role: (req.user as any).role } : undefined);
 
             return res.json({ success: true, data: comments });
         } catch (err) {

@@ -9,12 +9,40 @@ import { notify } from "./notification.service.ts";
 import { NotificationType } from "../types/notification.ts";
 import { imagesDeletedWithEvents, getEventRow, toEvent } from "../utils/event.util.ts";
 import { ModerationService, type Actor } from "./moderation.service.ts";
-import { isMember, memberIds, memberRegistration } from "./registration.service.ts";
+import { isMember, memberEventIds, memberIds, memberRegistration } from "./registration.service.ts";
 import { deleteImages, saveImage } from "./image.service.ts";
 import { getPostRow, postLikerIds, toPost } from "../utils/post.util.ts";
 import { containsPattern } from "../utils/sql.util.ts";
 import { isUuid, toLean } from "../utils/user.util.ts";
 import { isDemoAccount } from "../utils/demo.util.ts";
+import { UserRole } from "../types/user.ts";
+
+// Who sees an event (GLOSSARY.md: Published event): everyone when it is
+// published; otherwise its moderators and, once it is cancelled, its members.
+// visibleTo is the rule as SQL for lists, loadEventAs the same rule for one event.
+const PUBLISHED: string[] = [EventStatus.APPROVED, EventStatus.FINISHED];
+
+/** SQL condition: the viewer can see the event; undefined (no condition) for admins. */
+export function visibleTo(viewer: Actor | undefined): SQL | undefined {
+    if (viewer?.role === UserRole.Admin) return undefined;
+    const published = inArray(events.status, [EventStatus.APPROVED, EventStatus.FINISHED]);
+    if (!viewer) return published;
+    return or(
+        published,
+        viewer.role === UserRole.Manager ? eq(events.managerId, viewer.id) : sql`false`,
+        and(eq(events.status, EventStatus.CANCELLED), inArray(events.id, memberEventIds(viewer.id))),
+    )!;
+}
+
+/** The event row if the viewer can see it; 404 "Event not found" otherwise, never 403. */
+export async function loadEventAs(viewer: Actor | undefined, eventId: string) {
+    const event = await getEventRow(eventId);
+    if (!event) throw createHttpError(404, "Event not found");
+    if (PUBLISHED.includes(event.status)) return event;
+    if (viewer && (await ModerationService.isModerator(viewer, { event })
+        || (event.status === EventStatus.CANCELLED && await isMember(viewer.id, event.id)))) return event;
+    throw createHttpError(404, "Event not found");
+}
 
 /** The fields a create or update may set; anything else in the payload is ignored. */
 type EventInput = Partial<Pick<typeof events.$inferInsert,
@@ -114,15 +142,11 @@ export const EventService = {
     },
 
     async getEventById(eventId: string, viewer?: Actor) {
-        const [found] = isUuid(eventId)
-            // No email: this route is public, so it would hand every manager's address to anyone.
-            ? await db.select({ event: events, manager: { id: users.id, name: users.name } })
-                .from(events).innerJoin(users, eq(users.id, events.managerId))
-                .where(eq(events.id, eventId))
-            : [];
-        if (!found) throw createHttpError(404, "Event not found");
-
-        const { event, manager } = found;
+        const event = await loadEventAs(viewer, eventId);
+        // No email: this route is public, so it would hand every manager's address to anyone.
+        const [manager] = await db.select({ id: users.id, name: users.name }).from(users)
+            .where(eq(users.id, event.managerId));
+        if (!manager) throw createHttpError(404, "Event not found");
         // managerId comes back populated with the manager's id and name.
         const body = { ...toEvent(event), managerId: toLean(manager) };
 
@@ -190,13 +214,9 @@ export const EventService = {
             conditions.push(isUuid(filters.managerId) ? eq(events.managerId, filters.managerId) : sql`false`);
         }
 
-        // Whatever the filters ask for, only approved and finished events are public.
-        // A manager also sees their own events in any status; an admin sees everything.
-        const viewer = filters.viewer as { id: string; role: string } | undefined;
-        if (viewer?.role !== "admin") {
-            const published = inArray(events.status, [EventStatus.APPROVED, EventStatus.FINISHED]);
-            conditions.push(viewer?.role === "manager" ? or(published, eq(events.managerId, viewer.id))! : published);
-        }
+        // Whatever the filters ask for, the viewer sees only what visibleTo lets them.
+        const visible = visibleTo(filters.viewer as Actor | undefined);
+        if (visible) conditions.push(visible);
 
         const where = and(...conditions);
 

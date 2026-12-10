@@ -18,7 +18,7 @@ router.patch("/:id/approve", authMiddleware, roleMiddleware(["admin"]), EventCon
 router.delete("/:id", authMiddleware, roleMiddleware(["manager", "admin"]), EventController.delete);
 router.post("/:eventId/pin", authMiddleware, roleMiddleware(["manager", "admin"]), EventController.pinPost);
 router.get("/:id/stats", authMiddleware, roleMiddleware(["manager", "admin"]), EventController.stats);
-router.get("/:id/posts", EventController.getPosts);
+router.get("/:id/posts", optionalAuthMiddleware, EventController.getPosts);
 // The .ics of one event, for a volunteer approved for it (404 for anyone else).
 router.get("/:id/calendar.ics", authMiddleware, CalendarController.event);
 router.get("/:id", optionalAuthMiddleware, EventController.getById);

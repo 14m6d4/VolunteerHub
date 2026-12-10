@@ -142,7 +142,7 @@ await check('a post is created, read by id with its author, and listed under its
   assert.equal(list.data.data[0].authorId._id, vol.id);
   assert.equal(list.data.data[0].authorId.role, 'volunteer', 'the event listing also carries role');
   assert.equal(list.data.data[0].authorId.email, undefined, 'the route is public: no author email');
-  assert.deepEqual((await call('GET', `/api/events/${NO_SUCH_ID}/posts`)).data.data, []);
+  assert.equal((await call('GET', `/api/events/${NO_SUCH_ID}/posts`)).status, 404, 'unknown event');
 });
 
 await check('liking toggles and lists likers by name, in the order they liked', async () => {
