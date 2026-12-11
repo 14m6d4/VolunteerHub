@@ -2,13 +2,11 @@ import { and, asc, count, desc, eq, gte, inArray, notInArray } from "drizzle-orm
 import { db } from "../db/client.ts";
 import { comments, events, posts, registrations, users } from "../db/schema.ts";
 import { EventStatus } from "../types/event.ts";
-import { RegistrationStatus } from "../types/registration.ts";
 import { toEvent } from "../utils/event.util.ts";
+import { memberEventIds, memberRegistration } from "./registration.service.ts";
 import { friendIdsOf } from "./friendship.service.ts";
 import { commentLikerIds, postLikerIds, toComment, toPost } from "../utils/post.util.ts";
 import { toLean } from "../utils/user.util.ts";
-
-const JOINED = [RegistrationStatus.APPROVED, RegistrationStatus.COMPLETED];
 
 function calculateScore(feed: any, data: any, user: any, friendCount = 0) {
     const now = Date.now();
@@ -106,9 +104,7 @@ export const FeedService = {
         if (userId) {
             userFriendsIds = await friendIdsOf(userId);
 
-            const joined = await db.select({ id: registrations.eventId }).from(registrations)
-                .where(and(eq(registrations.volunteerId, userId), inArray(registrations.status, JOINED)));
-            relevantEventIds = joined.map((r) => r.id);
+            relevantEventIds = (await memberEventIds(userId)).map((r) => r.id);
             if (user.role === 'manager') {
                 const managed = await db.select({ id: events.id }).from(events).where(eq(events.managerId, userId));
                 relevantEventIds = [...new Set([...relevantEventIds, ...managed.map((e) => e.id)])];
@@ -138,7 +134,7 @@ export const FeedService = {
                 .where(and(
                     inArray(registrations.eventId, allEventIds),
                     inArray(registrations.volunteerId, userFriendsIds),
-                    inArray(registrations.status, JOINED),
+                    memberRegistration,
                 )).groupBy(registrations.eventId);
             for (const r of friendRegs) friendCountMap.set(r.eventId, r.n);
         }
@@ -153,7 +149,7 @@ export const FeedService = {
 
         const recentRegs = eventIds.length ? await db.select({ eventId: registrations.eventId, createdAt: registrations.createdAt })
             .from(registrations)
-            .where(and(inArray(registrations.eventId, eventIds), inArray(registrations.status, JOINED), gte(registrations.createdAt, cutoff))) : [];
+            .where(and(inArray(registrations.eventId, eventIds), memberRegistration, gte(registrations.createdAt, cutoff))) : [];
 
         const allEventPosts = eventIds.length ? await db.select({ id: posts.id, eventId: posts.eventId, createdAt: posts.createdAt })
             .from(posts).where(and(inArray(posts.eventId, eventIds), gte(posts.createdAt, cutoff))) : [];

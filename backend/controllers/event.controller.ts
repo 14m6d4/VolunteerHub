@@ -24,11 +24,11 @@ export const EventController = {
 
     async getById(req: Request, res: Response, next: NextFunction) {
         try {
-            const userId = (req.user as any)?._id;
+            const user = req.user as any;
 
             const data = await EventService.getEventById(
                 req.params.id as string,
-                userId
+                user ? { id: user._id.toString(), role: user.role } : undefined
             );
 
             return res.json({

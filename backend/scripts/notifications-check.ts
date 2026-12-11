@@ -11,7 +11,7 @@ import 'dotenv/config';
 import { like } from 'drizzle-orm';
 import app from '../app.ts';
 import { closeDb, db } from '../db/client.ts';
-import { users } from '../db/schema.ts';
+import { registrations, users } from '../db/schema.ts';
 import { hashPassword } from '../utils/password.util.ts';
 import { createAccessToken } from '../utils/jwt.util.ts';
 import { UserRole } from '../types/user.ts';
@@ -84,8 +84,10 @@ const mkApprovedEvent = async (n: string) => {
   return id;
 };
 
-const mkPost = async (eventId: string, token: string, content = 'hello') => {
-  const res = await call('POST', '/api/posts', { eventId, content }, token);
+/** Only members post to an event, so the author becomes one first (a direct row, once). */
+const mkPost = async (eventId: string, who: { id: string; token: string }, content = 'hello') => {
+  await db.insert(registrations).values({ eventId, volunteerId: who.id, status: 'approved' }).onConflictDoNothing();
+  const res = await call('POST', '/api/posts', { eventId, content }, who.token);
   assert.equal(res.status, 201, JSON.stringify(res.data));
   return res.data.data._id as string;
 };
@@ -165,7 +167,7 @@ await check('accepting a friend request notifies its sender with the receiver as
 
 await check('a like notifies the post author with the actor, and deleting is for their owner', async () => {
   const evId = await mkApprovedEvent('notify');
-  const postId = await mkPost(evId, vol.token);
+  const postId = await mkPost(evId, vol);
   assert.equal((await call('POST', `/api/posts/${postId}/like`, undefined, vol2.token)).status, 200);
 
   const [liked] = await mine(vol.token);
@@ -190,7 +192,7 @@ await check('a like notifies the post author with the actor, and deleting is for
 
 await check('a comment notifies the post author with the actor; your own post notifies nobody', async () => {
   const evId = await mkApprovedEvent('comment');
-  const postId = await mkPost(evId, vol.token);
+  const postId = await mkPost(evId, vol);
   const before = (await mine(vol.token, '?limit=100')).length;
   assert.equal((await call('POST', `/api/posts/${postId}/like`, undefined, vol.token)).status, 200);
   assert.equal((await call('POST', `/api/comments/post/${postId}`, { content: 'mine' }, vol.token)).status, 201);
@@ -333,7 +335,7 @@ await check('the notification switches are honoured: all off hears nothing, even
 
 const mgr2 = await mkUser('mgr2', 'manager');
 const reportEv = await mkApprovedEvent('reported');
-const reportedPost = await mkPost(reportEv, vol.token, 'a post that will be reported for being long enough to be cut in a preview of fifty characters');
+const reportedPost = await mkPost(reportEv, vol, 'a post that will be reported for being long enough to be cut in a preview of fifty characters');
 const heard = async (token: string, type: string, reportId: string) => {
   const found = (await mine(token, '?limit=100')).find((n) => n.type === type && n.data?.reportId === reportId);
   assert.ok(found, `${type} for report ${reportId}`);
@@ -534,7 +536,7 @@ await check('analytics count what the platform holds, per month for the last yea
   const reg = await call('POST', `/api/register/${shown}`, undefined, fresh.token);
   assert.equal(reg.status, 201, JSON.stringify(reg.data));
   assert.equal((await call('POST', `/api/register/${reg.data.data._id}/approve`, undefined, mgr.token)).status, 200);
-  await mkPost(shown, fresh.token);
+  await mkPost(shown, fresh);
   const reason = `zz_reason_${stamp}`;
   assert.equal((await call('POST', '/api/report/event', { eventId: shown, reason }, fresh.token)).status, 201);
 
@@ -567,6 +569,13 @@ await check('analytics count what the platform holds, per month for the last yea
   assert.ok(after.topEventCategories.every((c: any) => typeof c.category === 'string' && c.count > 0));
   const categoryCounts = after.topEventCategories.map((c: any) => c.count);
   assert.deepEqual(categoryCounts, categoryCounts.slice().sort((a: number, b: number) => b - a));
+
+  // Completing the event turns its registrations completed; they are still its members.
+  assert.equal((await call('PATCH', `/api/events/${shown}/complete`, undefined, mgr.token)).status, 200);
+  const finished = await analytics();
+  assert.equal(finished.volunteerParticipation[11].volunteers, after.volunteerParticipation[11].volunteers,
+    'completed registrations still count');
+  assert.equal(finished.statistics.completedEvents - after.statistics.completedEvents, 1);
 });
 
 out.forEach((line) => console.log(line));

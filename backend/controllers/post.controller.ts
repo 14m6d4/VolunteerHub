@@ -5,11 +5,13 @@ export const PostController = {
     async create(req: Request, res: Response, next: NextFunction) {
         try {
             const userId = (req.user as any)._id;
+            const userRole = (req.user as any).role;
 
             const { discussionId, eventId, content } = req.body;
 
             const post = await PostService.createPost({
                 userId,
+                userRole,
                 discussionId,
                 eventId,
                 content,

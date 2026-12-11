@@ -5,7 +5,6 @@ import AppError from '../utils/appError.ts';
 import { db } from '../db/client.ts';
 import { events, posts, registrations, users } from '../db/schema.ts';
 import { EventStatus } from '../types/event.ts';
-import { RegistrationStatus } from '../types/registration.ts';
 import { comparePassword, hashPassword } from '../utils/password.util.ts';
 import { isUniqueViolation, isUuid, normalizeEmail, toLean, toUser } from '../utils/user.util.ts';
 import { containsPattern } from '../utils/sql.util.ts';
@@ -13,6 +12,7 @@ import { isDemoAccount } from '../utils/demo.util.ts';
 import { countFriends, listFriends } from './friendship.service.ts';
 import { imagesDeletedWithEvents } from '../utils/event.util.ts';
 import { deleteImages, saveImage } from './image.service.ts';
+import { memberEventIds, memberRegistration } from './registration.service.ts';
 
 const getRow = async (id: string) => {
   if (!isUuid(id)) return undefined;
@@ -363,18 +363,18 @@ export const getUserStatsService = async (username: string) => {
   let stats: any = {};
 
   if ((user.role as UserRole) === UserRole.Volunteer) {
-    // Events the volunteer has been approved into, by the event's own status.
-    const countJoined = (status: EventStatus) => db.$count(
+    // Events the volunteer is a member of, by the event's own status.
+    const countMemberOf = (status: EventStatus) => db.$count(
       registrations,
       and(
         eq(registrations.volunteerId, user.id),
-        eq(registrations.status, RegistrationStatus.APPROVED),
+        memberRegistration,
         inArray(registrations.eventId, db.select({ id: events.id }).from(events).where(eq(events.status, status))),
       ),
     );
     stats = {
-      activeEvents: await countJoined(EventStatus.APPROVED),
-      completedEvents: await countJoined(EventStatus.FINISHED),
+      activeEvents: await countMemberOf(EventStatus.APPROVED),
+      completedEvents: await countMemberOf(EventStatus.FINISHED),
     };
   } else if ((user.role as UserRole) === UserRole.Manager) {
     const countManaged = (status: EventStatus) =>
@@ -403,10 +403,7 @@ export const getUserEventsService = async (username: string) => {
 
   if ((user.role as UserRole) === UserRole.Volunteer) {
     rows = await db.select(PROFILE_EVENT_COLUMNS).from(events)
-      .where(inArray(events.id, db.select({ id: registrations.eventId }).from(registrations).where(and(
-        eq(registrations.volunteerId, user.id),
-        eq(registrations.status, RegistrationStatus.APPROVED),
-      ))))
+      .where(inArray(events.id, memberEventIds(user.id)))
       .orderBy(asc(events.createdAt), asc(events.id));
   } else if ((user.role as UserRole) === UserRole.Manager) {
     rows = await db.select(PROFILE_EVENT_COLUMNS).from(events)

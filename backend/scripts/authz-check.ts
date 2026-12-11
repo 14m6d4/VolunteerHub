@@ -283,6 +283,25 @@ await check("a post is pinned by its event's moderators only, and only through i
   assert.equal(await pinned(), true);
 });
 
+await check('only members and moderators post to an event or its discussion', async () => {
+  const [discussion] = await db.select().from(discussions).where(eq(discussions.eventId, victimEvent!.id));
+  const member = await mkUser('member', UserRole.Volunteer);
+  const outsider = await mkUser('outsider', UserRole.Volunteer);
+  await db.insert(registrations).values({ eventId: victimEvent!.id, volunteerId: member.id, status: 'approved' });
+  const post = (u: typeof attacker, at: object) => fetch(`${base}/api/posts`, {
+    method: 'POST', headers: auth(u), body: JSON.stringify({ ...at, content: 'c' }),
+  });
+  for (const at of [{ eventId: victimEvent!.id }, { discussionId: discussion!.id }]) {
+    const where = Object.keys(at)[0];
+    assert.equal((await post(outsider, at)).status, 403, `non-member, ${where}`);
+    assert.equal((await post(attacker, at)).status, 403, `pending registrant, ${where}`);
+    assert.equal((await post(evilMgr, at)).status, 403, `manager of another event, ${where}`);
+    for (const [who, u] of [['member', member], ['event manager', victimMgr], ['admin', victimAdmin]] as const) {
+      assert.equal((await post(u, at)).status, 201, `${who}, ${where}`);
+    }
+  }
+});
+
 // --- a report about a post goes to the moderators of its event -----------
 
 const reporter = await mkUser('reporter', UserRole.Volunteer);

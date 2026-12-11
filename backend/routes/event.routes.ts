@@ -21,7 +21,7 @@ router.get("/:id/stats", authMiddleware, roleMiddleware(["manager", "admin"]), E
 router.get("/:id/posts", EventController.getPosts);
 // The .ics of one event, for a volunteer approved for it (404 for anyone else).
 router.get("/:id/calendar.ics", authMiddleware, CalendarController.event);
-router.get("/:id", EventController.getById);
+router.get("/:id", optionalAuthMiddleware, EventController.getById);
 router.patch("/:id/complete", authMiddleware, roleMiddleware(["manager", "admin"]), EventController.complete);
 
 

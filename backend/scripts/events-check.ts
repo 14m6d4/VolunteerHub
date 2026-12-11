@@ -215,12 +215,27 @@ await check('the event conflict check flags an overlapping joined event', async 
   assert.equal(reg.status, 201, JSON.stringify(reg.data));
   assert.equal((await call('POST', `/api/register/${reg.data.data._id}/approve`, undefined, mgr.token)).status, 200);
 
-  // The route does not attach the caller, so the personalised answer is checked at the service.
-  const hit = await EventService.getEventById(y, vol.id as any);
+  const asVol = { id: vol.id, role: UserRole.Volunteer };
+  const hit = await EventService.getEventById(y, asVol);
   assert.equal(hit.hasConflict, true);
   assert.deepEqual((hit.conflictingEvents as any[]).map((e) => e.title), [title('conflict_x')]);
-  assert.equal((await EventService.getEventById(x, vol.id as any)).hasConflict, false, 'not its own conflict');
-  assert.equal((await EventService.getEventById(y, vol2.id as any)).hasConflict, false);
+  assert.equal((await EventService.getEventById(x, asVol)).hasConflict, false, 'not its own conflict');
+  assert.equal((await EventService.getEventById(y, { id: vol2.id, role: UserRole.Volunteer })).hasConflict, false);
+});
+
+await check('an event tells its viewer whether they are a member or a moderator', async () => {
+  const id = await mkApprovedEvent('viewer');
+  const rid = (await call('POST', `/api/register/${id}`, undefined, vol.token)).data.data._id;
+  assert.equal((await call('POST', `/api/register/${rid}/approve`, undefined, mgr.token)).status, 200);
+  const viewer = async (token?: string) => {
+    const res = await call('GET', `/api/events/${id}`, undefined, token);
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    return res.data.data.viewer;
+  };
+  assert.deepEqual(await viewer(), { isMember: false, isModerator: false }, 'anonymous');
+  assert.deepEqual(await viewer(vol.token), { isMember: true, isModerator: false }, 'member');
+  assert.deepEqual(await viewer(mgr.token), { isMember: true, isModerator: true }, 'event manager');
+  assert.deepEqual(await viewer(vol2.token), { isMember: false, isModerator: false }, 'other volunteer');
 });
 
 // --- registration flow ----------------------------------------------------
@@ -246,6 +261,8 @@ await check('registration: apply, approve, roster, and the member counter', asyn
   const ok = await call('POST', `/api/register/${r._id}/approve`, undefined, mgr.token);
   assert.equal(ok.status, 200, JSON.stringify(ok.data));
   assert.equal(ok.data.data.status, 'approved');
+  assert.equal(ok.data.data.isMember, true);
+  assert.equal(r.isMember, false, 'a pending registration is not a member');
   assert.equal((await eventRow(id)).currentMembers, 2);
 
   // The manager sees contact details; a volunteer sees only the approved roster, without emails.
@@ -258,7 +275,7 @@ await check('registration: apply, approve, roster, and the member counter', asyn
   assert.equal(waiting.status, 201);
   const asVol = await call('GET', `/api/register/${id}`, undefined, vol2.token);
   assert.equal(asVol.data.data.length, 2, 'a pending applicant is not on the public roster');
-  assert.ok(asVol.data.data.every((x: any) => x.status === 'approved'));
+  assert.ok(asVol.data.data.every((x: any) => x.status === 'approved' && x.isMember));
   assert.equal((await call('GET', `/api/register/${id}`, undefined, mgr.token)).data.data.length, 3, 'the organiser sees applicants too');
   await call('DELETE', `/api/register/${id}`, undefined, vol3.token);
   assert.ok(!JSON.stringify(asVol.data).includes('@test.local'));
@@ -361,6 +378,17 @@ await check('completing an event completes its approved registrations', async ()
   assert.equal(stats.status, 200);
   assert.equal(stats.data.data.regsCount, 2);
   assert.equal(stats.data.data.currentMembers, 2);
+
+  // Completed registrations are still members.
+  const roster = await call('GET', `/api/register/${id}`, undefined, vol2.token);
+  assert.deepEqual(roster.data.data.map((x: any) => x.volunteerId._id).sort(), [mgr.id, vol.id].sort(), 'the public roster lists its members');
+  assert.ok(roster.data.data.every((x: any) => x.status === 'completed' && x.isMember));
+  const profileStats = await call('GET', `/api/users/zz_vol_${stamp}/stats`, undefined, vol2.token);
+  assert.equal(profileStats.status, 200, JSON.stringify(profileStats.data));
+  assert.ok(profileStats.data.data.stats.completedEvents >= 1, 'completedEvents counts the finished event');
+  const profileEvents = await call('GET', `/api/users/zz_vol_${stamp}/events`, undefined, vol2.token);
+  assert.equal(profileEvents.status, 200, JSON.stringify(profileEvents.data));
+  assert.ok(profileEvents.data.data.some((e: any) => e._id === id), "the finished event is on the volunteer's profile");
 });
 
 await check('deleting an event removes its registrations, and a manager takes theirs along', async () => {

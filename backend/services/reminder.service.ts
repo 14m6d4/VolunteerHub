@@ -3,11 +3,11 @@ import { db } from "../db/client.ts";
 import { events, registrations, users } from "../db/schema.ts";
 import { EventStatus } from "../types/event.ts";
 import { NotificationType } from "../types/notification.ts";
-import { RegistrationStatus } from "../types/registration.ts";
 import { icsFilename } from "../utils/ics.util.ts";
 import { calendarFor, eventPageUrl } from "./calendar.service.ts";
 import { sendEventReminderEmail, type EventReminderEmail } from "./email.service.ts";
 import { notify } from "./notification.service.ts";
+import { memberRegistration } from "./registration.service.ts";
 
 /** How long before the start a volunteer is reminded. */
 export const REMINDER_LEAD_MS = 24 * 60 * 60 * 1000;
@@ -38,7 +38,7 @@ export function formatStart(date: Date, timeZone = process.env.REMINDER_TIMEZONE
 }
 
 /**
- * Claims every approved registration for an approved event that starts within
+ * Claims every member's registration for an approved event that starts within
  * REMINDER_LEAD_MS of `now` and has not been reminded, by setting its
  * reminder_sent_at. One UPDATE does the claiming, and Postgres re-checks
  * `reminder_sent_at is null` on a row another run updated meanwhile, so two
@@ -50,7 +50,7 @@ async function claimDue(now: Date) {
         .innerJoin(events, eq(events.id, registrations.eventId))
         .innerJoin(users, eq(users.id, registrations.volunteerId))
         .where(and(
-            eq(registrations.status, RegistrationStatus.APPROVED),
+            memberRegistration,
             isNull(registrations.reminderSentAt),
             eq(events.status, EventStatus.APPROVED),
             gt(events.startAt, now),
@@ -61,7 +61,7 @@ async function claimDue(now: Date) {
         .set({ reminderSentAt: now })
         .where(and(
             inArray(registrations.id, due),
-            eq(registrations.status, RegistrationStatus.APPROVED),
+            memberRegistration,
             isNull(registrations.reminderSentAt),
         ))
         .returning({ id: registrations.id });

@@ -16,12 +16,16 @@ _Avoid_: Owner, host
 For a given event, its event manager or any admin. A post or comment is moderated by the moderators of the event it belongs to; content outside any event is moderated by admins only.
 _Avoid_: Mod, reviewer
 
+**Member**:
+A user whose request to join an event was accepted; they stay a member after it finishes. The event manager is a member of their own event.
+_Avoid_: Participant, attendee, joined, approved member
+
 **Demo account**:
 A shared account that anyone can sign in to in order to try the platform, as a volunteer or a manager. Its data is restored regularly, so it cannot do anything that would spoil it for the next visitor. There is no demo admin.
 _Avoid_: Test account, guest account
 
 **Discussion**:
-The board attached to an event where users post and comment about it. Every event has exactly one, and it goes away with the event.
+The board attached to an event where its members and moderators post, and users comment on the posts. Every event has exactly one, and it goes away with the event.
 _Avoid_: Group, forum, channel
 
 **Report**:
@@ -33,7 +37,7 @@ A message in a user's inbox telling them something happened that concerns them, 
 _Avoid_: Alert, push
 
 **Reminder**:
-The email and notification an approved volunteer gets about 24 hours before an event starts. Each registration gets one, or one more if the event's start time changes.
+The email and notification a member gets about 24 hours before an event starts. Each registration gets one, or one more if the event's start time changes.
 _Avoid_: Alert
 
 **Friend**:

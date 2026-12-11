@@ -10,10 +10,10 @@
  */
 import assert from 'node:assert/strict';
 import 'dotenv/config';
-import { eq, like } from 'drizzle-orm';
+import { eq, inArray, like } from 'drizzle-orm';
 import app from '../app.ts';
 import { closeDb, db } from '../db/client.ts';
-import { discussions, posts, users } from '../db/schema.ts';
+import { discussions, posts, registrations, users } from '../db/schema.ts';
 import { hashPassword } from '../utils/password.util.ts';
 import { createAccessToken } from '../utils/jwt.util.ts';
 import { UserRole } from '../types/user.ts';
@@ -86,8 +86,19 @@ const mkApprovedEvent = async (n: string) => {
   return id;
 };
 
-const mkPost = async (eventId: string, token: string, content = 'hello') => {
-  const res = await call('POST', '/api/posts', { eventId, content }, token);
+// Fixture memberships, dropped before the feed checks so they do not change what the feed shows.
+const enrolled: string[] = [];
+/** Makes the user a member of the event (a direct row, as the gate on posting needs), once. */
+const enrol = async (eventId: string, who: { id: string }) => {
+  const rows = await db.insert(registrations).values({ eventId, volunteerId: who.id, status: 'approved' })
+    .onConflictDoNothing().returning({ id: registrations.id });
+  enrolled.push(...rows.map((r) => r.id));
+};
+
+/** Only members post to an event, so the author becomes one first. */
+const mkPost = async (eventId: string, who: { id: string; token: string }, content = 'hello') => {
+  await enrol(eventId, who);
+  const res = await call('POST', '/api/posts', { eventId, content }, who.token);
   assert.equal(res.status, 201, JSON.stringify(res.data));
   return res.data.data._id as string;
 };
@@ -98,6 +109,7 @@ const evId = await mkApprovedEvent('posts');
 
 let postId = '';
 await check('a post is created, read by id with its author, and listed under its event', async () => {
+  await enrol(evId, vol);
   const res = await call('POST', '/api/posts', { eventId: evId, content: 'First post' }, vol.token);
   assert.equal(res.status, 201, JSON.stringify(res.data));
   const p = res.data.data;
@@ -151,8 +163,8 @@ await check('liking toggles and lists likers by name, in the order they liked', 
 });
 
 await check('pinned posts come first, newest next; an event pins one post at a time, and pinning it again unpins it', async () => {
-  const second = await mkPost(evId, vol2.token, 'Second post');
-  const third = await mkPost(evId, vol.token, 'Third post');
+  const second = await mkPost(evId, vol2, 'Second post');
+  const third = await mkPost(evId, vol, 'Third post');
   assert.deepEqual((await call('GET', `/api/events/${evId}/posts`)).data.data.map((x: any) => x._id), [third, second, postId], 'newest first');
 
   assert.equal((await call('POST', `/api/events/${evId}/pin`, { postId }, vol.token)).status, 403, 'the author cannot pin');
@@ -176,13 +188,13 @@ await check('pinned posts come first, newest next; an event pins one post at a t
     [[third, false], [second, false], [postId, false]], 'nothing pinned, newest first');
 
   const otherEvent = await mkApprovedEvent('posts_other');
-  const foreign = await mkPost(otherEvent, vol.token);
+  const foreign = await mkPost(otherEvent, vol);
   assert.equal((await call('POST', `/api/events/${evId}/pin`, { postId: foreign }, mgr.token)).status, 400, 'post of another event');
   assert.equal((await call('POST', `/api/events/${evId}/pin`, { postId: NO_SUCH_ID }, mgr.token)).status, 404);
 });
 
 await check("deleting a post is for its author, the event's manager and admins; the event stats count posts", async () => {
-  const mine = await mkPost(evId, vol.token, 'to delete');
+  const mine = await mkPost(evId, vol, 'to delete');
   assert.equal((await call('DELETE', `/api/posts/${mine}`, undefined, vol2.token)).status, 403, 'another volunteer');
   const del = await call('DELETE', `/api/posts/${mine}`, undefined, vol.token);
   assert.equal(del.status, 200, JSON.stringify(del.data));
@@ -190,10 +202,10 @@ await check("deleting a post is for its author, the event's manager and admins; 
   assert.equal((await call('GET', `/api/posts/${mine}`, undefined, vol.token)).status, 404);
   assert.equal((await call('DELETE', `/api/posts/${mine}`, undefined, vol.token)).status, 404, 'already gone');
 
-  const byManager = await mkPost(evId, vol.token, 'moderated');
+  const byManager = await mkPost(evId, vol, 'moderated');
   assert.equal((await call('DELETE', `/api/posts/${byManager}`, undefined, mgr2.token)).status, 403, 'manager of another event');
   assert.equal((await call('DELETE', `/api/posts/${byManager}`, undefined, mgr.token)).status, 200);
-  const byAdmin = await mkPost(evId, vol.token, 'moderated by admin');
+  const byAdmin = await mkPost(evId, vol, 'moderated by admin');
   assert.equal((await call('DELETE', `/api/posts/${byAdmin}`, undefined, admin.token)).status, 200);
 
   const stats = await call('GET', `/api/events/${evId}/stats`, undefined, mgr.token);
@@ -203,12 +215,12 @@ await check("deleting a post is for its author, the event's manager and admins; 
 
 await check('deleting an event removes its posts, and deleting an author removes theirs', async () => {
   const id = await mkApprovedEvent('posts_gone');
-  const kept = await mkPost(id, vol.token);
+  const kept = await mkPost(id, vol);
   assert.equal((await call('DELETE', `/api/events/${id}`, undefined, mgr.token)).status, 200);
   assert.equal((await db.select().from(posts).where(eq(posts.id, kept))).length, 0, 'post went with the event');
 
   const doomed = await mkUser('doomed', 'volunteer');
-  const orphan = await mkPost(evId, doomed.token);
+  const orphan = await mkPost(evId, doomed);
   assert.equal((await call('DELETE', `/api/users/admin/${doomed.id}`, undefined, admin.token)).status, 200);
   assert.equal((await db.select().from(posts).where(eq(posts.id, orphan))).length, 0, 'no orphaned post');
 });
@@ -217,7 +229,7 @@ await check('deleting an event removes its posts, and deleting an author removes
 
 await check('comments are created, listed newest first with their author, and need a post', async () => {
   const id = await mkApprovedEvent('comments');
-  const post = await mkPost(id, vol.token, 'Discuss');
+  const post = await mkPost(id, vol, 'Discuss');
 
   const first = await call('POST', `/api/comments/post/${post}`, { content: 'first!' }, vol2.token);
   assert.equal(first.status, 201, JSON.stringify(first.data));
@@ -246,7 +258,7 @@ await check('comments are created, listed newest first with their author, and ne
 });
 
 await check("liking a comment toggles, and deleting is for its author, the event's manager and admins", async () => {
-  const post = await mkPost(evId, vol.token, 'More talk');
+  const post = await mkPost(evId, vol, 'More talk');
   const made = await call('POST', `/api/comments/post/${post}`, { content: 'like me' }, vol.token);
   const commentId: string = made.data.data._id;
 
@@ -290,6 +302,7 @@ await check('approving an event opens its discussion once; posts can join it; de
   assert.equal((await call('PATCH', `/api/events/${id}/approve`, undefined, admin.token)).status, 200, 'approving again is fine');
   assert.equal((await db.select().from(discussions).where(eq(discussions.eventId, id))).length, 1, 'still one discussion');
 
+  await enrol(id, vol);
   const res = await call('POST', '/api/posts', { discussionId, content: 'In the group' }, vol.token);
   assert.equal(res.status, 201, JSON.stringify(res.data));
   assert.equal(res.data.data.discussionId, discussionId);
@@ -474,6 +487,7 @@ const feedOf = async (token?: string, query = '') => {
   assert.equal(res.status, 200, JSON.stringify(res.data));
   return res.data.data as any[];
 };
+await db.delete(registrations).where(inArray(registrations.id, enrolled));
 const join = async (eventId: string, who: { token: string }) => {
   const reg = await call('POST', `/api/register/${eventId}`, undefined, who.token);
   assert.equal(reg.status, 201, JSON.stringify(reg.data));
@@ -491,10 +505,10 @@ await join(feedA, vol);
 await join(feedA, vol2);
 await join(feedB, vol2);
 
-const oldest = await mkPost(feedA, vol2.token, 'oldest');
-const middle = await mkPost(feedA, vol2.token, 'middle');
-await mkPost(feedA, vol2.token, 'newest');
-const inB = await mkPost(feedB, vol2.token, 'in B');
+const oldest = await mkPost(feedA, vol2, 'oldest');
+const middle = await mkPost(feedA, vol2, 'middle');
+await mkPost(feedA, vol2, 'newest');
+const inB = await mkPost(feedB, vol2, 'in B');
 assert.equal((await call('POST', `/api/posts/${oldest}/like`, undefined, vol.token)).status, 200);
 for (const liker of [vol3, vol2, vol4]) {
   assert.equal((await call('POST', `/api/posts/${oldest}/like`, undefined, liker.token)).status, 200);
