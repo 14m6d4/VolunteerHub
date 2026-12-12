@@ -18,9 +18,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Flag, CheckCircle } from 'lucide-react';
-import apiFetch from '@/services/api';
+import { reportEvent } from '@/services/report.service';
 import { toast } from 'sonner';
-import { useAuth } from '@/hooks/useAuth';
 
 interface ReportEventDialogProps {
   open: boolean;
@@ -44,7 +43,6 @@ export function ReportEventDialog({
   eventId,
   eventTitle,
 }: ReportEventDialogProps) {
-  const { user } = useAuth();
   const [reason, setReason] = useState('');
   const [description, setDescription] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -55,15 +53,7 @@ export function ReportEventDialog({
 
     setIsSubmitting(true);
     try {
-      await apiFetch('/report/event', {
-        method: 'POST',
-        body: JSON.stringify({
-          reporterId: user?.id,
-          eventId,
-          reason,
-          description: description.trim() || undefined,
-        }),
-      });
+      await reportEvent(eventId, { reason, description: description.trim() || undefined });
 
       setSubmitted(true);
       toast.success('Report submitted successfully');
