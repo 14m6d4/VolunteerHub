@@ -311,19 +311,21 @@ await check("a volunteer's registrations list their events and hide rejected one
   assert.ok(!after.data.data.some((r: any) => r._id === mineReg._id));
 });
 
-await check('completing an event completes its approved registrations', async () => {
+await check('completing an event completes approved and rejects pending registrations', async () => {
   const id = await mkApprovedEvent('done');
   const rid = (await call('POST', `/api/register/${id}`, undefined, vol.token)).data.data._id;
   await call('POST', `/api/register/${rid}/approve`, undefined, mgr.token);
+  const pendingId = (await call('POST', `/api/register/${id}`, undefined, vol3.token)).data.data._id;
   const res = await call('PATCH', `/api/events/${id}/complete`, undefined, mgr.token);
   assert.equal(res.status, 200, JSON.stringify(res.data));
   assert.equal(res.data.data.status, 'finished');
   const after = await regRow(rid);
   assert.equal(after?.status, 'completed');
   assert.ok(after?.completedAt);
+  assert.equal((await regRow(pendingId))?.status, 'rejected', 'a pending registration is rejected on completion');
   const stats = await call('GET', `/api/events/${id}/stats`, undefined, mgr.token);
   assert.equal(stats.status, 200);
-  assert.equal(stats.data.data.regsCount, 2);
+  assert.equal(stats.data.data.regsCount, 3);
   assert.equal(stats.data.data.currentMembers, 2);
 
   // Completed registrations are still members.
