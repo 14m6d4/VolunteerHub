@@ -338,7 +338,7 @@ export const EventService = {
         if (!event) throw createHttpError(404, "Event not found");
         await ModerationService.assertModerator({ id: actorId, role: actorRole }, { event });
 
-        const { finished, participants } = await db.transaction(async (tx) => {
+        const { finished, participants, rejected } = await db.transaction(async (tx) => {
             const [finished] = await tx.update(events)
                 .set({ status: EventStatus.FINISHED, updatedAt: new Date() })
                 .where(eq(events.id, event.id))
@@ -348,10 +348,17 @@ export const EventService = {
                 .set({ status: RegistrationStatus.COMPLETED, completedAt: new Date(), updatedAt: new Date() })
                 .where(and(eq(registrations.eventId, event.id), eq(registrations.status, RegistrationStatus.APPROVED)))
                 .returning({ volunteerId: registrations.volunteerId });
-            return { finished: finished!, participants };
+            // Pending requests can no longer be decided: reject them (they hold no seat).
+            const rejected = await tx.update(registrations)
+                .set({ status: RegistrationStatus.REJECTED, updatedAt: new Date() })
+                .where(and(eq(registrations.eventId, event.id), eq(registrations.status, RegistrationStatus.PENDING)))
+                .returning({ volunteerId: registrations.volunteerId });
+            return { finished: finished!, participants, rejected };
         });
 
         await notify({ userIds: participants.map((p) => p.volunteerId) }, NotificationType.EVENT_COMPLETED,
+            { eventId: finished.id, eventTitle: finished.title }, actorId);
+        await notify({ userIds: rejected.map((r) => r.volunteerId) }, NotificationType.REGISTRATION_REJECTED,
             { eventId: finished.id, eventTitle: finished.title }, actorId);
 
         return toEvent(finished);
