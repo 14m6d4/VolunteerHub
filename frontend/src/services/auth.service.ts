@@ -1,16 +1,12 @@
 import apiFetch, { apiData, setAuthToken, clearAuth } from './api';
+import type { User } from '@/hooks/useAuth';
 
 export { setAuthToken, clearAuth };
 
 type LoginPayload = { email?: string; username?: string; password: string };
 
 interface AuthResponse {
-  user?: {
-    isBanned?: boolean;
-    bannedReason?: string;
-    bannedUntil?: string;
-    [key: string]: unknown;
-  };
+  user?: User;
   accessToken?: string;
   access_token?: string;
   token?: string;

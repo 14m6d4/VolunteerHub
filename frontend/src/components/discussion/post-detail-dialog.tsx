@@ -72,55 +72,11 @@ export function PostDetailDialog({
       // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional fetch-on-open loading flag
       setLoading(true);
       Promise.all([
-        getPostById(initialPost.id),
+        getPostById(initialPost.id, currentUser.id),
         getComments(initialPost.id)
-      ]).then(([postData, commentsData]) => {
-        // Map backend post to frontend PostWithUser
-        const mappedPost: PostWithUser = {
-          id: postData._id,
-          userId: postData.authorId._id,
-          content: postData.content,
-          imageUrl: postData.image,
-          timestamp: new Date(postData.createdAt),
-          likes: postData.likes.length,
-          likedByMe: postData.likes.some((l: string | { _id: string }) => (typeof l === 'string' ? l : l._id) === currentUser.id),
-          comments: [],
-          author: {
-            id: postData.authorId._id,
-            name: postData.authorId.name,
-            username: postData.authorId.username,
-            avatarUrl: postData.authorId.profilePicture || postData.authorId.image,
-            role: postData.authorId.role || 'volunteer'
-          }
-        };
-        setFetchedPost(mappedPost);
-
-        interface RawCommentAuthor { _id: string; name: string; username?: string; profilePicture?: string; image?: string; role?: 'volunteer' | 'manager' | 'admin' }
-        interface RawComment {
-          _id: string;
-          content: string;
-          createdAt: string;
-          authorId: string | RawCommentAuthor;
-        }
-        const mappedComments: CommentWithUser[] = Array.isArray(commentsData) ? commentsData.map((c: RawComment) => {
-          const author: RawCommentAuthor = typeof c.authorId === 'string'
-            ? { _id: c.authorId, name: '' }
-            : c.authorId;
-          return {
-            id: c._id,
-            userId: author._id,
-            content: c.content,
-            timestamp: new Date(c.createdAt),
-            author: {
-              id: author._id,
-              name: author.name,
-              username: author.username,
-              avatarUrl: author.profilePicture || author.image,
-              role: author.role || 'volunteer'
-            }
-          };
-        }) : [];
-        setFetchedComments(mappedComments);
+      ]).then(([post, comments]) => {
+        setFetchedPost(post);
+        setFetchedComments(comments);
       }).catch(err => {
         console.error("Failed to fetch post details", err);
       }).finally(() => {

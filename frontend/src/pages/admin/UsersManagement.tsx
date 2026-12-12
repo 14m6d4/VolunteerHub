@@ -55,24 +55,12 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
-import { apiFetch } from '@/services/api';
+import { searchUsers, createUser, updateUser, deleteUser, banUser, unbanUser, type AdminUser } from '@/services/admin.service';
 
 type SortField = 'fullName' | 'username' | 'email' | 'createdAt' | null;
 type SortOrder = 'asc' | 'desc';
 
-interface User {
-  _id: string; // id
-  username: string;
-  name?: string;
-  email?: string;
-  role: string;
-  isBanned: boolean;
-  bannedReason?: string;
-  bannedUntil?: string;
-  profilePicture?: string;
-  createdAt?: string;
-  isActive: boolean;
-}
+type User = AdminUser;
 
 export default function UsersManagement() {
   const [users, setUsers] = useState<User[]>([]);
@@ -110,18 +98,17 @@ export default function UsersManagement() {
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (searchQuery) params.append('q', searchQuery);
-      if (statusFilter !== 'all') params.append('status', statusFilter);
-      if (roleFilter !== 'all') params.append('role', roleFilter);
-      if (sortField) params.append('sortBy', sortField === 'fullName' ? 'name' : sortField);
-      params.append('sortOrder', sortOrder);
-      params.append('page', currentPage.toString());
-      params.append('limit', rowsPerPage.toString());
-
-      const res = await apiFetch(`/users/admin/search?${params.toString()}`);
-      setUsers(res.data);
-      setTotalPages(res.meta.totalPages);
+      const res = await searchUsers({
+        q: searchQuery || undefined,
+        status: statusFilter !== 'all' ? statusFilter : undefined,
+        role: roleFilter !== 'all' ? roleFilter : undefined,
+        sortBy: sortField ? (sortField === 'fullName' ? 'name' : sortField) : undefined,
+        sortOrder,
+        page: currentPage,
+        limit: rowsPerPage,
+      });
+      setUsers(res.users);
+      setTotalPages(res.totalPages);
     } catch (error) {
       console.error(error);
       toast.error("Failed to fetch users");
@@ -145,7 +132,7 @@ export default function UsersManagement() {
 
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      setSelectedRows(new Set(users.map(u => u._id)));
+      setSelectedRows(new Set(users.map(u => u.id)));
     } else {
       setSelectedRows(new Set());
     }
@@ -205,16 +192,10 @@ export default function UsersManagement() {
 
     try {
       if (editingUser) {
-        await apiFetch(`/users/admin/${editingUser._id}`, {
-          method: 'PUT',
-          body: JSON.stringify(formData)
-        });
+        await updateUser(editingUser.id, formData);
         toast.success('User updated successfully');
       } else {
-        await apiFetch('/users/admin/create', {
-          method: 'POST',
-          body: JSON.stringify(formData)
-        });
+        await createUser(formData);
         toast.success('User created successfully');
       }
       setUserDialogOpen(false);
@@ -228,14 +209,8 @@ export default function UsersManagement() {
   const handleBanUser = async () => {
     if (userToBan) {
       try {
-        const url = userToBan.isBanned
-          ? `/users/admin/unban/${userToBan._id}`
-          : `/users/admin/ban/${userToBan._id}`;
-
-        await apiFetch(url, {
-          method: 'POST',
-          body: userToBan.isBanned ? undefined : JSON.stringify({ reason: banReason })
-        });
+        if (userToBan.isBanned) await unbanUser(userToBan.id);
+        else await banUser(userToBan.id, banReason);
 
         toast.success(`User ${userToBan.isBanned ? 'unbanned' : 'banned'} successfully`);
         setUserToBan(null);
@@ -251,7 +226,7 @@ export default function UsersManagement() {
   const handleDeleteUser = async () => {
     if (userToDelete) {
       try {
-        await apiFetch(`/users/admin/${userToDelete._id}`, { method: 'DELETE' });
+        await deleteUser(userToDelete.id);
         toast.success('User deleted successfully');
         setUserToDelete(null);
         setDeleteDialogOpen(false);
@@ -265,12 +240,12 @@ export default function UsersManagement() {
   const handleBulkAction = async () => {
     if (bulkAction === 'ban') {
       for (const id of selectedRows) {
-        await apiFetch(`/users/admin/ban/${id}`, { method: 'POST' });
+        await banUser(id);
       }
       toast.success(`${selectedRows.size} users banned`);
     } else if (bulkAction === 'delete') {
       for (const id of selectedRows) {
-        await apiFetch(`/users/admin/${id}`, { method: 'DELETE' });
+        await deleteUser(id);
       }
       toast.success(`${selectedRows.size} users deleted`);
     }
@@ -280,7 +255,7 @@ export default function UsersManagement() {
   };
 
   const handleExport = (format: 'csv' | 'json') => {
-    const dataToExport = users.map(({ _id, ...rest }) => ({ id: _id, ...rest }));
+    const dataToExport = users;
 
     if (format === 'csv') {
       downloadFile(toCsv(dataToExport), 'users.csv', 'text/csv');
@@ -454,11 +429,11 @@ export default function UsersManagement() {
               </TableRow>
             ) : (
               users.map((user) => (
-                <TableRow key={user._id} data-state={selectedRows.has(user._id) ? 'selected' : undefined}>
+                <TableRow key={user.id} data-state={selectedRows.has(user.id) ? 'selected' : undefined}>
                   <TableCell>
                     <Checkbox
-                      checked={selectedRows.has(user._id)}
-                      onCheckedChange={(checked) => handleSelectRow(user._id, !!checked)}
+                      checked={selectedRows.has(user.id)}
+                      onCheckedChange={(checked) => handleSelectRow(user.id, !!checked)}
                     />
                   </TableCell>
                   <TableCell className="font-medium">{user.name || '-'}</TableCell>

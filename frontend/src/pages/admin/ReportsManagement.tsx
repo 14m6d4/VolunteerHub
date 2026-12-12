@@ -48,7 +48,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import apiFetch from '@/services/api';
+import { listReports, setReportStatus, type ReportStatus } from '@/services/report.service';
 import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { mockReports } from '@/data/admin-mock';
@@ -80,43 +80,7 @@ export default function ReportsManagement() {
   const fetchReports = async () => {
     setLoading(true);
     try {
-      let qs = "";
-      if (statusFilter && statusFilter !== "all") {
-        qs = `?status=${statusFilter}`;
-      }
-      const data = await apiFetch(`/report/admin/all${qs}`);
-
-      interface RawReport {
-        _id: string;
-        reporter?: { _id?: string; id?: string; username?: string; name?: string; email?: string; profilePicture?: string };
-        targetType: 'post' | 'user' | 'event';
-        targetId: string;
-        targetDetails?: TargetDetails;
-        reason: string;
-        description?: string;
-        status: 'pending' | 'resolved' | 'rejected';
-        createdAt: string;
-      }
-      const transformedData: ReportWithDetails[] = (data || []).map((report: RawReport) => ({
-        id: report._id,
-        reporter: {
-          id: report.reporter?._id || report.reporter?.id || 'unknown',
-          username: report.reporter?.username || 'unknown',
-          name: report.reporter?.name || report.reporter?.username || 'Unknown',
-          email: report.reporter?.email || '',
-          profilePicture: report.reporter?.profilePicture,
-        },
-        targetType: report.targetType,
-        targetId: report.targetId,
-        targetUsername: report.targetType === 'user' ? report.targetId : undefined,
-        targetDetails: report.targetDetails,
-        reason: report.reason,
-        description: report.description,
-        status: report.status,
-        createdAt: report.createdAt,
-      }));
-
-      setReports(transformedData);
+      setReports(await listReports(statusFilter !== 'all' ? statusFilter as ReportStatus : undefined));
       setUseMockData(false);
     } catch (error) {
       console.error("Failed to fetch reports, using mock data", error);
@@ -170,10 +134,7 @@ export default function ReportsManagement() {
       toast.success('Report resolved successfully');
     } else {
       try {
-        await apiFetch(`/report/${reportToResolve.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: 'resolved' })
-        });
+        await setReportStatus(reportToResolve.id, 'resolved');
         fetchReports();
         toast.success('Report resolved successfully');
       } catch {
@@ -195,10 +156,7 @@ export default function ReportsManagement() {
       toast.success('Report rejected successfully');
     } else {
       try {
-        await apiFetch(`/report/${reportToReject.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: 'rejected' })
-        });
+        await setReportStatus(reportToReject.id, 'rejected');
         fetchReports();
         toast.success('Report rejected successfully');
       } catch {

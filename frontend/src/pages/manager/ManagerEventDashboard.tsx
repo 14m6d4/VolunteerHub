@@ -2,7 +2,6 @@ import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Search, X, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { formatEventDate } from '@/utils/formatDate';
 import { useAuth } from '@/hooks/useAuth';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -34,13 +33,13 @@ import { ManagerEventCard } from '@/components/event/manager-event-card';
 import { CreateEditEventModal } from '@/components/event/create-edit-event-modal';
 import { ManageMembersModal } from '@/components/event/manage-members-modal';
 import { EventReportsDialog } from '@/components/event/event-reports-dialog';
-import type { Event, EventFilters, User } from '@/types/event';
+import type { Event, EventFilters } from '@/types/event';
 import {
-  getEvents,
+  listManagedEvents,
   createEvent,
   updateEvent,
   deleteEvent,
-  getEventRegistrations,
+  getEventMembers,
   approveRegistration,
   rejectRegistration,
   kickMember,
@@ -78,35 +77,7 @@ export const ManagerEventDashboard = () => {
     if (!user?.id) return;
     try {
       setLoading(true);
-      interface RawEvent {
-        _id?: string;
-        id?: string;
-        title: string;
-        startAt?: string;
-        status?: string;
-        currentMembers?: number;
-        tags?: string[];
-        [key: string]: unknown;
-      }
-      // A manager sees only the events they manage, an admin every event. The API
-      // caps a page at 100, so keep reading pages until total is reached.
-      const managerId = user.role === 'admin' ? undefined : user.id;
-      const fetchedEvents: Event[] = [];
-      for (let page = 1; ; page++) {
-        const response = await getEvents({ managerId, status: 'all', page, limit: 100 });
-        const items = response.items || [];
-        fetchedEvents.push(...items.map((event: RawEvent) => ({
-          ...event,
-          date: formatEventDate(event.startAt || ''),
-          managerStatus: event.status === 'pending' ? 'pending'
-            : event.status === 'approved' ? 'active'
-              : 'completed',
-          membersCount: event.currentMembers || 0
-        })));
-        if (!items.length || fetchedEvents.length >= response.total) break;
-      }
-
-      setEvents(fetchedEvents);
+      setEvents(await listManagedEvents({ id: user.id, role: user.role }));
     } catch (error) {
       console.error("Failed to fetch events:", error);
       toast.error("Failed to load events");
@@ -219,39 +190,9 @@ export const ManagerEventDashboard = () => {
     setManageMembersModalOpen(true);
 
     try {
-      const registrationsData = await getEventRegistrations(event.id);
-      const registrations = registrationsData.data || registrationsData || [];
+      const { members, requests, registrationIdByUser } = await getEventMembers(event.id);
 
-      const newRegistrationMap: Record<string, string> = {};
-      const members: User[] = [];
-      const requests: User[] = [];
-
-      interface RawRegistration {
-        _id?: string;
-        id?: string;
-        status: string;
-        isMember?: boolean;
-        volunteerId?: { _id?: string; id?: string; name: string; username?: string; email: string };
-      }
-      registrations.forEach((reg: RawRegistration) => {
-        if (reg.volunteerId) {
-          newRegistrationMap[(reg.volunteerId._id || reg.volunteerId.id)!] = (reg._id || reg.id)!;
-          const user: User = {
-            id: (reg.volunteerId._id || reg.volunteerId.id)!,
-            name: reg.volunteerId.name,
-            username: reg.volunteerId.username || reg.volunteerId.name,
-            email: reg.volunteerId.email
-          };
-
-          if (reg.isMember) {
-            members.push(user);
-          } else if (reg.status === 'pending') {
-            requests.push(user);
-          }
-        }
-      });
-
-      setRegistrationMap(newRegistrationMap);
+      setRegistrationMap(registrationIdByUser);
 
       setSelectedEvent(prev => prev ? {
         ...prev,

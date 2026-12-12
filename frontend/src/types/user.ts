@@ -37,8 +37,7 @@ export type UpdateProfilePayload = {
 };
 
 export interface PublicUserProfile {
-  _id?: string;
-  id?: string;
+  id: string;
   username: string;
   name?: string;
   birthdate: string;

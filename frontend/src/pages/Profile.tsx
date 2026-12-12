@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { EventCard } from '@/components/event/event-card';
 import { ManagerEventCard } from '@/components/event/manager-event-card';
-import { formatDate, formatEventDate } from '@/utils/formatDate';
+import { formatDate } from '@/utils/formatDate';
 import { toast } from 'sonner';
 import type { PublicUserProfile, UserRole } from '@/types/user';
 import type { Event } from '@/types/event';
@@ -99,7 +99,7 @@ export default function ProfilePage() {
   const [reportSubmitted, setReportSubmitted] = useState(false);
 
   const isOwnProfile = currentUser?.username === username;
-  const profileId = profile?._id || profile?.id || '';
+  const profileId = profile?.id || '';
   const { data: friends = [] } = useUserFriends(username);
   const { data: relations } = useRelations([profileId], Boolean(currentUser) && !isOwnProfile);
   const relation = isOwnProfile ? 'self' : relations?.[profileId] ?? 'none';
@@ -176,14 +176,12 @@ export default function ProfilePage() {
       setForbidden(false);
       try {
         // Fetch public profile
-        const profileRes = await getPublicProfile(username);
-        const profileData = profileRes.data || profileRes.user || profileRes;
+        const profileData = await getPublicProfile(username);
         setProfile(profileData);
 
         // Fetch user statistics
         try {
-          const statsRes = await getUserStats(username);
-          const statsData = statsRes.data || statsRes;
+          const statsData = await getUserStats(username);
 
           if (statsData.stats) {
             if (profileData.role === 'manager') {
@@ -214,43 +212,7 @@ export default function ProfilePage() {
 
         if (username) {
           try {
-            const eventsRes = await getUserEventsList(username);
-
-            const eventsData = eventsRes.data || eventsRes || [];
-
-            interface RawUserEvent {
-              _id?: string;
-              id?: string;
-              title: string;
-              image: string;
-              startAt?: string;
-              endAt?: string;
-              location: string;
-              currentMembers?: number;
-              tags?: string[];
-              description: string;
-              status?: string;
-            }
-            const userEvents: Event[] = eventsData.map((e: RawUserEvent) => ({
-              id: (e._id || e.id)!,
-              title: e.title,
-              image: e.image,
-              date: formatEventDate(e.startAt || ''),
-              startAt: e.startAt || '',
-              location: e.location,
-              membersCount: e.currentMembers || 0,
-              isJoined: isOwnProfile,
-              isPast: !!(e.endAt && new Date(e.endAt) < new Date()),
-              status: e.endAt && new Date(e.endAt) < new Date() ? 'past' : 'joined',
-              tags: e.tags || [],
-              description: e.description,
-              managerStatus: e.status === 'pending' ? 'pending'
-                : e.status === 'approved' ? 'active'
-                  : e.status === 'finished' ? 'completed'
-                    : 'active'
-            }));
-
-            setEvents(userEvents);
+            setEvents(await getUserEventsList(username, isOwnProfile));
           } catch (err) {
             console.error('Failed to fetch events:', err);
           }
@@ -288,7 +250,7 @@ export default function ProfilePage() {
   // Handle report user
   const handleReportSubmit = async () => {
     if (!reportReason.trim() || !profile) return;
-    const userId = profile._id || profile.id;
+    const userId = profile.id;
     if (!userId) return;
 
     setReportSubmitting(true);

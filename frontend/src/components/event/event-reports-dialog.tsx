@@ -43,27 +43,9 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import apiFetch from '@/services/api';
+import { listEventReports, setReportStatus, type Report } from '@/services/report.service';
 import { toast } from 'sonner';
 
-interface Reporter {
-  id: string;
-  username: string;
-  name: string;
-  email?: string;
-  profilePicture?: string;
-}
-
-interface EventReport {
-  id: string;
-  reporter: Reporter;
-  targetType: 'post';
-  targetId: string;
-  reason: string;
-  description?: string;
-  status: 'pending' | 'resolved' | 'rejected';
-  createdAt: string;
-}
 
 interface EventReportsDialogProps {
   open: boolean;
@@ -81,46 +63,20 @@ export function EventReportsDialog({
   onReportAction,
 }: EventReportsDialogProps) {
   const navigate = useNavigate();
-  const [reports, setReports] = useState<EventReport[]>([]);
+  const [reports, setReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [resolveDialogOpen, setResolveDialogOpen] = useState(false);
-  const [reportToReject, setReportToReject] = useState<EventReport | null>(null);
-  const [reportToResolve, setReportToResolve] = useState<EventReport | null>(null);
+  const [reportToReject, setReportToReject] = useState<Report | null>(null);
+  const [reportToResolve, setReportToResolve] = useState<Report | null>(null);
 
   const fetchReports = async () => {
     setLoading(true);
     try {
-      const data = await apiFetch(`/report/event/${eventId}/reports`);
-      interface RawReport {
-        _id: string;
-        reporter?: { _id?: string; id?: string; username?: string; name?: string; email?: string; profilePicture?: string };
-        targetType: 'post';
-        targetId: string;
-        reason: string;
-        description?: string;
-        status: 'pending' | 'resolved' | 'rejected';
-        createdAt: string;
-      }
-      const transformedData: EventReport[] = (data || []).map((report: RawReport) => ({
-        id: report._id,
-        reporter: {
-          id: report.reporter?._id || report.reporter?.id || 'unknown',
-          username: report.reporter?.username || 'unknown',
-          name: report.reporter?.name || report.reporter?.username || 'Unknown',
-          email: report.reporter?.email || '',
-          profilePicture: report.reporter?.profilePicture,
-        },
-        targetType: report.targetType,
-        targetId: report.targetId,
-        reason: report.reason,
-        description: report.description,
-        status: report.status,
-        createdAt: report.createdAt,
-      }));
+      const transformedData = await listEventReports(eventId);
 
       const filtered = statusFilter && statusFilter !== 'all'
         ? transformedData.filter(r => r.status === statusFilter)
@@ -163,10 +119,7 @@ export function EventReportsDialog({
     if (!reportToResolve) return;
 
     try {
-      await apiFetch(`/report/${reportToResolve.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: 'resolved' }),
-      });
+      await setReportStatus(reportToResolve.id, 'resolved');
       fetchReports();
       toast.success('Report resolved successfully');
       onReportAction?.();
@@ -182,10 +135,7 @@ export function EventReportsDialog({
     if (!reportToReject) return;
 
     try {
-      await apiFetch(`/report/${reportToReject.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: 'rejected' }),
-      });
+      await setReportStatus(reportToReject.id, 'rejected');
       fetchReports();
       toast.success('Report rejected successfully');
       onReportAction?.();

@@ -3,8 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getAuthConfig, type DemoRole } from '@/services/auth.service';
 
 export interface User {
-  _id?: string;
-  id?: string;
+  id: string;
   username?: string;
   name?: string;
   email?: string;
