@@ -178,7 +178,7 @@ export default function DiscussionPage() {
             imageUrl: p.image,
             timestamp: new Date(p.createdAt),
             likes: p.likes?.length || 0,
-            likedByMe: user ? p.likes?.some((l) => (typeof l === 'string' ? l : l._id) === (user.id || user._id)) : false,
+            likedByMe: user ? p.likes?.some((l) => (typeof l === 'string' ? l : l._id) === user.id) : false,
             author: {
               id: author._id || 'unknown',
               name: author.name || 'Unknown',
@@ -232,7 +232,7 @@ export default function DiscussionPage() {
           imageUrl: p.image,
           timestamp: new Date(p.createdAt),
           likes: p.likes?.length || 0,
-          likedByMe: user ? p.likes?.some((l) => (typeof l === 'string' ? l : l._id) === (user.id || user._id)) : false,
+          likedByMe: user ? p.likes?.some((l) => (typeof l === 'string' ? l : l._id) === user.id) : false,
           author: {
             id: author._id || 'unknown',
             name: author.name || 'Unknown',
@@ -384,7 +384,7 @@ export default function DiscussionPage() {
                     post={post}
                     comments={commentsMap[post.id] || []}
                     currentUserId={user?.id || ''}
-                    currentUser={user ? { id: user.id || user._id || '', name: user.name || '', avatarUrl: user.profilePicture || '' } : { id: '', name: 'Unknown', avatarUrl: '' }}
+                    currentUser={user ? { id: user.id, name: user.name || '', avatarUrl: user.profilePicture || '' } : { id: '', name: 'Unknown', avatarUrl: '' }}
                     onLike={handleLike}
                     onAddComment={handleAddComment}
                     onViewDetail={() => handleViewDetail(post.id)}
@@ -416,7 +416,7 @@ export default function DiscussionPage() {
                     post={post}
                     comments={commentsMap[post.id] || []}
                     currentUserId={user?.id || ''}
-                    currentUser={user ? { id: user.id || user._id || '', name: user.name || '', avatarUrl: user.profilePicture || '' } : { id: '', name: 'Unknown', avatarUrl: '' }}
+                    currentUser={user ? { id: user.id, name: user.name || '', avatarUrl: user.profilePicture || '' } : { id: '', name: 'Unknown', avatarUrl: '' }}
                     onLike={handleLike}
                     onAddComment={handleAddComment}
                     onViewDetail={() => handleViewDetail(post.id)}
@@ -447,7 +447,7 @@ export default function DiscussionPage() {
                 posts={posts}
                 getCommentsForPost={(id) => commentsMap[id] || []}
                 currentUserId={user?.id || ''}
-                currentUser={user ? { id: user.id || user._id || '', name: user.name || '', avatarUrl: user.profilePicture || '' } : { id: '', name: 'Unknown', avatarUrl: '' }}
+                currentUser={user ? { id: user.id, name: user.name || '', avatarUrl: user.profilePicture || '' } : { id: '', name: 'Unknown', avatarUrl: '' }}
                 onLike={handleLike}
                 onAddComment={handleAddComment}
                 onViewDetail={handleViewDetail}
@@ -472,7 +472,7 @@ export default function DiscussionPage() {
           post={selectedPost}
           comments={commentsMap[selectedPost.id] || []}
           currentUserId={user?.id || ''}
-          currentUser={user ? { id: user.id || user._id || '', name: user.name || '', avatarUrl: user.profilePicture || '' } : { id: '', name: 'Unknown', avatarUrl: '' }}
+          currentUser={user ? { id: user.id, name: user.name || '', avatarUrl: user.profilePicture || '' } : { id: '', name: 'Unknown', avatarUrl: '' }}
           onAddComment={(content) => handleAddComment(selectedPost.id, content)}
           onLike={() => handleLike(selectedPost.id)}
           isLiked={selectedPost.likedByMe || false}

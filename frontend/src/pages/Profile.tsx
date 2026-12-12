@@ -99,7 +99,7 @@ export default function ProfilePage() {
   const [reportSubmitted, setReportSubmitted] = useState(false);
 
   const isOwnProfile = currentUser?.username === username;
-  const profileId = profile?._id || profile?.id || '';
+  const profileId = profile?.id || '';
   const { data: friends = [] } = useUserFriends(username);
   const { data: relations } = useRelations([profileId], Boolean(currentUser) && !isOwnProfile);
   const relation = isOwnProfile ? 'self' : relations?.[profileId] ?? 'none';
@@ -176,14 +176,12 @@ export default function ProfilePage() {
       setForbidden(false);
       try {
         // Fetch public profile
-        const profileRes = await getPublicProfile(username);
-        const profileData = profileRes.data || profileRes.user || profileRes;
+        const profileData = await getPublicProfile(username);
         setProfile(profileData);
 
         // Fetch user statistics
         try {
-          const statsRes = await getUserStats(username);
-          const statsData = statsRes.data || statsRes;
+          const statsData = await getUserStats(username);
 
           if (statsData.stats) {
             if (profileData.role === 'manager') {
@@ -252,7 +250,7 @@ export default function ProfilePage() {
   // Handle report user
   const handleReportSubmit = async () => {
     if (!reportReason.trim() || !profile) return;
-    const userId = profile._id || profile.id;
+    const userId = profile.id;
     if (!userId) return;
 
     setReportSubmitting(true);

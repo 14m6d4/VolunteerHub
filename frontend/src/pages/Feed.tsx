@@ -102,7 +102,7 @@ export default function FeedPage() {
                 imageUrl: p.image,
                 timestamp: new Date(p.createdAt),
                 likes: p.likes?.length || 0,
-                likedByMe: user ? !!p.likes?.includes(user.id || user._id || '') : false,
+                likedByMe: user ? !!p.likes?.includes(user.id) : false,
                 eventId: p.eventId?._id || '',
                 eventTitle: p.eventId?.title || 'Unknown Event',
                 eventImage: p.eventId?.image || '',
@@ -178,7 +178,7 @@ export default function FeedPage() {
       }
       setShortcutsLoading(true);
       try {
-        setJoinedEvents(await listMyEventShortcuts({ id: user.id || '', role: user.role }));
+        setJoinedEvents(await listMyEventShortcuts({ id: user.id, role: user.role }));
       } catch (err) {
         console.error("Failed to load shortcuts", err);
       } finally {
@@ -230,11 +230,11 @@ export default function FeedPage() {
       const res = await createComment(postId, { content });
       const newComment = {
         id: res.data?._id || `temp-${Date.now()}`,
-        userId: user.id || user._id || '',
+        userId: user.id,
         content: content,
         timestamp: new Date(),
         author: {
-          id: user.id || user._id || '',
+          id: user.id,
           name: user.name || '',
           avatarUrl: user.profilePicture || '',
           role: (user.role as 'volunteer' | 'manager' | 'admin') || 'volunteer'
@@ -358,9 +358,9 @@ export default function FeedPage() {
                       key={`post-${item.data.id}`}
                       post={item.data}
                       comments={item.data.comments}
-                      currentUserId={user.id || user._id || ''}
+                      currentUserId={user.id}
                       currentUser={{
-                        id: user.id || user._id || '',
+                        id: user.id,
                         name: user.name || '',
                         avatarUrl: user.profilePicture || ''
                       }}

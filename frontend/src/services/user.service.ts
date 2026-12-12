@@ -1,5 +1,5 @@
 import apiFetch, { setAuthToken } from "./api";
-import type { UpdateProfilePayload } from "@/types/user";
+import type { PublicUserProfile, UpdateProfilePayload } from "@/types/user";
 import type { Event } from "@/types/event";
 import { formatEventDate } from "@/utils/formatDate";
 import { managerStatusOf } from "@/utils/eventStatus";
@@ -36,11 +36,19 @@ export async function updateProfile(data: UpdateProfilePayload) {
 }
 
 export async function getPublicProfile(username: string) {
-  return apiFetch(`/users/${username}`);
+  return (await apiFetch<{ user: PublicUserProfile }>(`/users/${username}`)).user;
+}
+
+/** Counts the profile shows; which ones are set depends on the user's role. */
+export interface UserStatCounts {
+  eventsOrganized?: number;
+  activeEvents?: number;
+  completedEvents?: number;
+  friends?: number;
 }
 
 export async function getUserStats(username: string) {
-  return apiFetch(`/users/${username}/stats`);
+  return (await apiFetch<{ data: { role: string; stats?: UserStatCounts } }>(`/users/${username}/stats`)).data;
 }
 
 /** The events a profile lists: a volunteer's memberships, or the events a manager runs. */
