@@ -56,7 +56,7 @@ Strict layered flow, one file per domain at each layer:
 routes/*.routes.ts → middlewares → controllers/*.controller.ts → services/*.service.ts → db/schema.ts (Drizzle)
 ```
 
-- **Routes** wire middleware chains and map to controller methods. Registered in `app.ts` under `/api/*` (note: discussions mount at `/api/groups`, reports at `/api/report`, files at `/file`).
+- **Routes** wire middleware chains and map to controller methods. Registered in `app.ts` under `/api/*` (note: reports at `/api/report`, files at `/file`).
 - **Controllers** are thin: parse `req`, call a service, return `res.json({ success: true, data })`. They `try/catch` and forward errors via `next(err)` — do not throw directly to the client.
 - **Services** hold all business logic and Drizzle queries. This is where new domain logic belongs.
 - **Schema** is `db/schema.ts` (Drizzle tables and enums); the matching `types/*.ts` and inline interfaces define the TS shapes. Enums like `UserRole` (`volunteer`/`manager`/`admin`) and event/registration/notification/report enums live in `types/*.ts`.

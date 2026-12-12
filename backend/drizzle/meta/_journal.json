@@ -50,6 +50,13 @@
       "when": 1793861920013,
       "tag": "0006_user_token_version",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796933739831,
+      "tag": "0007_discussion_posts_to_event",
+      "breakpoints": true
     }
   ]
 }

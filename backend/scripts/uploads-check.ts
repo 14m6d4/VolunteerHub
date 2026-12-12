@@ -204,7 +204,7 @@ await check('a post image is served from /uploads and deleted with its post', as
 
 // --- Cover images: the Event module owns their whole life -------------------
 {
-  const { discussions, events, posts } = await import('../db/schema.ts');
+  const { events, posts } = await import('../db/schema.ts');
   const { eq } = await import('drizzle-orm');
   const mkManager = async (tag: string) => {
     const [u] = await db.insert(users).values({
@@ -285,21 +285,18 @@ await check('a post image is served from /uploads and deleted with its post', as
     assert.deepEqual(await files(), before);
   });
 
-  await check('deleting an event removes its Cover image and its posts images, on the event and in its discussion', async () => {
+  await check('deleting an event removes its Cover image and its posts images', async () => {
     const ev = await mkEvent(photo);
-    const [disc] = await db.insert(discussions).values({ eventId: ev._id }).returning();
     const onEvent = await saveImage(photo);
-    const inDiscussion = await saveImage(photo);
     await db.insert(posts).values([
       { eventId: ev._id, authorId: owner.id, content: 'zz', image: onEvent },
-      { discussionId: disc!.id, authorId: owner.id, content: 'zz', image: inDiscussion },
     ]);
     const res = await fetch(`${base}/api/events/${ev._id}`, {
       method: 'DELETE', headers: { Authorization: `Bearer ${owner.token}`, 'CF-Connecting-IP': `10.9.1.${++ip}` },
     });
     assert.equal(res.status, 200, await res.clone().text());
     const left = await files();
-    for (const url of [ev.image, onEvent, inDiscussion]) assert.ok(!left.includes(path.basename(url)), `${url} removed`);
+    for (const url of [ev.image, onEvent]) assert.ok(!left.includes(path.basename(url)), `${url} removed`);
   });
 }
 

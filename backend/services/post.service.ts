@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, type SQL } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { db } from "../db/client.ts";
-import { discussions, postLikes, posts, users } from "../db/schema.ts";
+import { postLikes, posts, users } from "../db/schema.ts";
 import { deleteImages, saveImage } from "./image.service.ts";
 import { ModerationService } from "./moderation.service.ts";
 import { isMember } from "./registration.service.ts";
@@ -10,8 +10,8 @@ import { NotificationType } from "../types/notification.ts";
 import { getEventRow } from "../utils/event.util.ts";
 import { loadEventAs } from "./event.service.ts";
 import type { Actor } from "./moderation.service.ts";
-import { eventIdOfPost, getPostRow, postLikerIds, postLikers, toPost } from "../utils/post.util.ts";
-import { isUuid, toLean } from "../utils/user.util.ts";
+import { getPostRow, postLikerIds, postLikers, toPost } from "../utils/post.util.ts";
+import { toLean } from "../utils/user.util.ts";
 
 const AUTHOR = { id: users.id, name: users.name, username: users.username, profilePicture: users.profilePicture };
 // Never the email: GET /events/:id/posts is public, and it would list every poster's address.
@@ -32,35 +32,24 @@ async function listPosts(where: SQL, withRole = false) {
 }
 
 /** 404 unless the viewer can see the post's event; a post outside any event is visible to all. */
-export async function assertPostVisible(viewer: Actor | undefined, post: { eventId: string | null; discussionId: string | null }) {
-    const eventId = await eventIdOfPost(post);
-    if (eventId === undefined) throw createHttpError(404, "Post not found");
-    if (eventId) await loadEventAs(viewer, eventId);
+export async function assertPostVisible(viewer: Actor | undefined, post: { eventId: string | null }) {
+    if (post.eventId) await loadEventAs(viewer, post.eventId);
 }
 
 const withLikeIds = async (row: typeof posts.$inferSelect) =>
     toPost(row, (await postLikerIds([row.id])).get(row.id) ?? []);
 
 export const PostService = {
-    async createPost({ userId, userRole, discussionId, eventId, content, file }: { userId: string, userRole: string, discussionId?: string, eventId?: string, content?: string, file?: Express.Multer.File }) {
+    async createPost({ userId, userRole, discussionId, eventId, content, file }: { userId: string, userRole: string, discussionId?: unknown, eventId?: string, content?: string, file?: Express.Multer.File }) {
+        // A Discussion's posts are the event's posts: posting by discussion is retired.
+        if (discussionId !== undefined) throw createHttpError(400, "Post to the event with eventId; discussionId is no longer accepted.");
         if (!content && !file) throw createHttpError(400, "Post must contain either text or image.");
 
-        // Only the event's members and moderators post to it or its discussion.
-        const eventIds: string[] = [];
+        // Only the event's members and moderators post to it.
         if (eventId) {
             if (!(await getEventRow(eventId))) throw createHttpError(404, "Event not found");
-            eventIds.push(eventId);
-        }
-        if (discussionId) {
-            const [discussion] = isUuid(discussionId)
-                ? await db.select({ eventId: discussions.eventId }).from(discussions).where(eq(discussions.id, discussionId))
-                : [];
-            if (!discussion) throw createHttpError(404, "Discussion not found");
-            eventIds.push(discussion.eventId);
-        }
-        for (const id of eventIds) {
-            const allowed = await isMember(userId, id)
-                || await ModerationService.isModerator({ id: userId, role: userRole }, { eventId: id });
+            const allowed = await isMember(userId, eventId)
+                || await ModerationService.isModerator({ id: userId, role: userRole }, { eventId });
             if (!allowed) throw createHttpError(403, "Only members of this event can post to it");
         }
 
@@ -68,7 +57,6 @@ export const PostService = {
 
         try {
             const [post] = await db.insert(posts).values({
-                discussionId: discussionId || null,
                 eventId: eventId || null,
                 authorId: userId,
                 content: content ?? null,
@@ -79,15 +67,6 @@ export const PostService = {
             await deleteImages(image);
             throw err;
         }
-    },
-
-    async getPostsByDiscussion(discussionId: string, viewer: Actor | undefined) {
-        if (!isUuid(discussionId)) return [];
-        const [discussion] = await db.select({ eventId: discussions.eventId }).from(discussions)
-            .where(eq(discussions.id, discussionId));
-        if (!discussion) return [];
-        await loadEventAs(viewer, discussion.eventId);
-        return listPosts(eq(posts.discussionId, discussionId));
     },
 
     async getPostsByEvent(eventId: string, viewer: Actor | undefined) {

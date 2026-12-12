@@ -1,12 +1,6 @@
 import apiFetch from "./api";
 
 // post
-export async function getPosts(groupId: string) {
-    return apiFetch(`/groups/${groupId}/posts`, {
-        method: "GET",
-    });
-}
-
 export async function likePost(postId: string) {
     return apiFetch(`/posts/${postId}/like`, {
         method: "POST",

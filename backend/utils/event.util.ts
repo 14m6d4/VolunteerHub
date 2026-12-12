@@ -1,6 +1,6 @@
-import { eq, inArray, or, type SQL } from 'drizzle-orm';
+import { eq, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db/client.ts';
-import { discussions, events, posts, registrations } from '../db/schema.ts';
+import { events, posts, registrations } from '../db/schema.ts';
 import { isUuid, toLean } from './user.util.ts';
 
 export type EventRow = typeof events.$inferSelect;
@@ -38,7 +38,7 @@ export const getEventRow = async (eventId: string) => {
 
 /**
  * The cover images of the matching events and the images of their posts (on
- * the event or in its discussion): the files deleting those events orphans,
+ * the event): the files deleting those events orphans,
  * since the posts go with them through foreign keys. Pass the transaction that
  * deletes them as `conn` so the read and the delete share it.
  */
@@ -47,8 +47,7 @@ export async function imagesDeletedWithEvents(where: SQL, conn: Pick<typeof db, 
   const [covers, postImages] = await Promise.all([
     conn.select({ image: events.image }).from(events).where(where),
     conn.select({ image: posts.image }).from(posts)
-      .leftJoin(discussions, eq(discussions.id, posts.discussionId))
-      .where(or(inArray(posts.eventId, ids), inArray(discussions.eventId, ids))),
+      .where(inArray(posts.eventId, ids)),
   ]);
   return [...covers, ...postImages].map((r) => r.image);
 }

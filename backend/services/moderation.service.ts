@@ -4,7 +4,7 @@ import { db } from "../db/client.ts";
 import { users } from "../db/schema.ts";
 import { UserRole } from "../types/user.ts";
 import { getEventRow } from "../utils/event.util.ts";
-import { eventIdOfPost, getPostRow } from "../utils/post.util.ts";
+import { getPostRow } from "../utils/post.util.ts";
 
 export type Actor = { id: string; role: string };
 
@@ -12,7 +12,7 @@ export type Actor = { id: string; role: string };
 export type ModerationTarget =
     | { event: { managerId: string } }
     | { eventId: string }
-    | { post: { eventId: string | null; discussionId: string | null } }
+    | { post: { eventId: string | null } }
     | { comment: { postId: string } };
 
 /**
@@ -26,8 +26,7 @@ async function eventOf(target: ModerationTarget): Promise<{ managerId: string } 
         const post = await getPostRow(target.comment.postId);
         return post && eventOf({ post });
     }
-    const eventId = await eventIdOfPost(target.post);
-    return eventId == null ? eventId : getEventRow(eventId);
+    return target.post.eventId ? getEventRow(target.post.eventId) : null;
 }
 
 // Role alone is not enough: it proves the caller is *a* manager, never that

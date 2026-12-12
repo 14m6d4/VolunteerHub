@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import 'dotenv/config';
-import { eq, inArray, like } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, like } from 'drizzle-orm';
 import app from '../app.ts';
 import { closeDb, db } from '../db/client.ts';
 import { discussions, posts, registrations, users } from '../db/schema.ts';
@@ -292,7 +292,7 @@ await check("liking a comment toggles, and deleting is for its author, the event
 
 // --- discussions ----------------------------------------------------------
 
-await check('approving an event opens its discussion once; posts can join it; deleting the event removes both', async () => {
+await check('approving an event opens its discussion once; posts join it by event; deleting the event removes both', async () => {
   const id = await mkApprovedEvent('discussion');
   const found = await db.select().from(discussions).where(eq(discussions.eventId, id));
   assert.equal(found.length, 1, 'approval opened a discussion');
@@ -303,19 +303,25 @@ await check('approving an event opens its discussion once; posts can join it; de
   assert.equal((await db.select().from(discussions).where(eq(discussions.eventId, id))).length, 1, 'still one discussion');
 
   await enrol(id, vol);
-  const res = await call('POST', '/api/posts', { discussionId, content: 'In the group' }, vol.token);
+  for (const at of [{ discussionId }, { discussionId, eventId: id }, { discussionId: NO_SUCH_ID }]) {
+    const refused = await call('POST', '/api/posts', { ...at, content: 'In the group' }, vol.token);
+    assert.equal(refused.status, 400, `posting by discussionId is retired: ${JSON.stringify(at)}`);
+  }
+  const res = await call('POST', '/api/posts', { eventId: id, content: 'In the group' }, vol.token);
   assert.equal(res.status, 201, JSON.stringify(res.data));
-  assert.equal(res.data.data.discussionId, discussionId);
   const joined = res.data.data._id;
-  assert.equal((await call('POST', '/api/posts', { discussionId: NO_SUCH_ID, content: 'x' }, vol.token)).status, 404, 'unknown discussion');
-
-  const listed = await call('GET', `/api/groups/${discussionId}/posts`, undefined, vol.token);
-  assert.equal(listed.status, 200, JSON.stringify(listed.data));
-  assert.deepEqual(listed.data.data.map((p: any) => p._id), [joined], 'the discussion lists its posts');
+  assert.equal((await call('GET', `/api/groups/${discussionId}/posts`, undefined, vol.token)).status, 404, 'the discussion route is gone');
+  const listed = await call('GET', `/api/events/${id}/posts`, undefined, vol.token);
+  assert.deepEqual(listed.data.data.map((p: any) => p._id), [joined], "the discussion's posts are the event's posts");
 
   assert.equal((await call('DELETE', `/api/events/${id}`, undefined, mgr.token)).status, 200);
   assert.equal((await db.select().from(discussions).where(eq(discussions.eventId, id))).length, 0, 'discussion went with the event');
   assert.equal((await db.select().from(posts).where(eq(posts.id, joined))).length, 0, 'and so did its posts');
+});
+
+await check('no post reaches its event only through its discussion (migration 0007)', async () => {
+  const stranded = await db.select({ id: posts.id }).from(posts).where(and(isNotNull(posts.discussionId), isNull(posts.eventId)));
+  assert.deepEqual(stranded, []);
 });
 
 // --- friends --------------------------------------------------------------

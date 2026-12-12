@@ -184,11 +184,11 @@ const seedAll = () => db.transaction(async (tx) => {
   }
 
   const approved = eventRows.filter((e) => e.status === 'approved');
-  const discussionRows = await tx.insert(discussions).values(approved.map((e) => ({ eventId: e.id }))).returning();
+  await tx.insert(discussions).values(approved.map((e) => ({ eventId: e.id }))).returning();
   const postRows = await tx.insert(posts).values(approved.flatMap((e, i) => [
     { eventId: e.id, authorId: managers[i % managers.length]!.id, content: `Welcome to ${e.title}! Details are pinned here.`, pinned: true },
     { eventId: e.id, authorId: volunteers[i]!.id, content: 'Can anyone share a ride from the station?' },
-    { discussionId: discussionRows[i]!.id, authorId: volunteers[(i + 4) % volunteers.length]!.id, content: 'What should I bring?' },
+    { eventId: e.id, authorId: volunteers[(i + 4) % volunteers.length]!.id, content: 'What should I bring?' },
   ])).returning();
   const commentRows = await tx.insert(comments).values(postRows.map((p, i) => ({
     postId: p.id, authorId: volunteers[(i + 2) % volunteers.length]!.id, content: 'Count me in!',
