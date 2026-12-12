@@ -1,6 +1,6 @@
 /**
  * Wipes the database and fills it with a dev/demo dataset: 1 admin, 3 managers,
- * 12 volunteers, events in every status, registrations, discussions, posts,
+ * 12 volunteers, events in every status, registrations, posts,
  * comments, likes, friends, notifications and a report.
  *
  * Every account is demo-*@demo.volunteerhub.test and shares one password that is
@@ -35,7 +35,7 @@ import 'dotenv/config';
 import { and, eq, inArray, like, or } from 'drizzle-orm';
 import { closeDb, db } from '../db/client.ts';
 import {
-  commentLikes, comments, discussions, events, friendRequests, friendships, notifications,
+  commentLikes, comments, events, friendRequests, friendships, notifications,
   postLikes, posts, pushSubscriptions, registrations, reports, users,
 } from '../db/schema.ts';
 import { deleteImages, UPLOADS_DIR } from '../services/image.service.ts';
@@ -136,7 +136,7 @@ const seedAll = () => db.transaction(async (tx) => {
   }
   // Children first, so the order doesn't depend on cascades.
   if (!keepNonDemoData) for (const table of [
-    commentLikes, postLikes, comments, posts, discussions, registrations, notifications, reports,
+    commentLikes, postLikes, comments, posts, registrations, notifications, reports,
     friendships, friendRequests, pushSubscriptions, events, users,
   ]) await tx.delete(table);
 
@@ -183,7 +183,6 @@ const seedAll = () => db.transaction(async (tx) => {
   }
 
   const approved = eventRows.filter((e) => e.status === 'approved');
-  await tx.insert(discussions).values(approved.map((e) => ({ eventId: e.id }))).returning();
   const postRows = await tx.insert(posts).values(approved.flatMap((e, i) => [
     { eventId: e.id, authorId: managers[i % managers.length]!.id, content: `Welcome to ${e.title}! Details are pinned here.`, pinned: true },
     { eventId: e.id, authorId: volunteers[i]!.id, content: 'Can anyone share a ride from the station?' },

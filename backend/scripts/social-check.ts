@@ -1,6 +1,6 @@
 /**
  * Exercises the social features end to end against a real PostgreSQL: posts and
- * their likes, comments, discussions, the feed, friend requests and friendships.
+ * their likes, comments, the feed, friend requests and friendships.
  * Same shape as users-check and events-check: boot the exported app on an
  * ephemeral port and assert on HTTP responses. Cross-user authorization lives in
  * authz-check.
@@ -10,9 +10,9 @@
  */
 import assert from 'node:assert/strict';
 import 'dotenv/config';
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.ts';
-import { discussions, posts, registrations } from '../db/schema.ts';
+import { posts, registrations } from '../db/schema.ts';
 import { startApp, check, report, call, mkUser, mkMember, mkApprovedEvent as harnessMkApprovedEvent, cleanup, stamp } from './lib/harness.ts';
 
 await startApp('10.2');
@@ -236,36 +236,27 @@ await check("liking a comment toggles, and deleting is for its author, the event
 
 // --- discussions ----------------------------------------------------------
 
-await check('approving an event opens its discussion once; posts join it by event; deleting the event removes both', async () => {
+await check('posting by discussionId is refused; posts join the event; deleting the event removes them', async () => {
   const id = await mkApprovedEvent('discussion');
-  const found = await db.select().from(discussions).where(eq(discussions.eventId, id));
-  assert.equal(found.length, 1, 'approval opened a discussion');
-  assert.equal(found[0]!.locked, false);
-  const discussionId = found[0]!.id;
-
-  assert.equal((await call('PATCH', `/api/events/${id}/approve`, undefined, admin.token)).status, 200, 'approving again is fine');
-  assert.equal((await db.select().from(discussions).where(eq(discussions.eventId, id))).length, 1, 'still one discussion');
-
   await enrol(id, vol);
-  for (const at of [{ discussionId }, { discussionId, eventId: id }, { discussionId: NO_SUCH_ID }]) {
+  for (const at of [{ discussionId: NO_SUCH_ID }, { discussionId: NO_SUCH_ID, eventId: id }]) {
     const refused = await call('POST', '/api/posts', { ...at, content: 'In the group' }, vol.token);
     assert.equal(refused.status, 400, `posting by discussionId is retired: ${JSON.stringify(at)}`);
   }
   const res = await call('POST', '/api/posts', { eventId: id, content: 'In the group' }, vol.token);
   assert.equal(res.status, 201, JSON.stringify(res.data));
   const joined = res.data.data._id;
-  assert.equal((await call('GET', `/api/groups/${discussionId}/posts`, undefined, vol.token)).status, 404, 'the discussion route is gone');
   const listed = await call('GET', `/api/events/${id}/posts`, undefined, vol.token);
   assert.deepEqual(listed.data.data.map((p: any) => p._id), [joined], "the discussion's posts are the event's posts");
 
   assert.equal((await call('DELETE', `/api/events/${id}`, undefined, mgr.token)).status, 200);
-  assert.equal((await db.select().from(discussions).where(eq(discussions.eventId, id))).length, 0, 'discussion went with the event');
-  assert.equal((await db.select().from(posts).where(eq(posts.id, joined))).length, 0, 'and so did its posts');
+  assert.equal((await db.select().from(posts).where(eq(posts.id, joined))).length, 0, 'its posts went with the event');
 });
 
-await check('no post reaches its event only through its discussion (migration 0007)', async () => {
-  const stranded = await db.select({ id: posts.id }).from(posts).where(and(isNotNull(posts.discussionId), isNull(posts.eventId)));
-  assert.deepEqual(stranded, []);
+await check('the discussions table and posts.discussion_id are gone (migration 0008)', async () => {
+  const left = await db.execute(sql`select 1 from information_schema.columns where table_name = 'posts' and column_name = 'discussion_id'
+    union all select 1 from information_schema.tables where table_name = 'discussions'`);
+  assert.equal(left.length, 0);
 });
 
 // --- friends --------------------------------------------------------------

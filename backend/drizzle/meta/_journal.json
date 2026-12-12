@@ -57,6 +57,13 @@
       "when": 1796933739831,
       "tag": "0007_discussion_posts_to_event",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797037855742,
+      "tag": "0008_drop_discussions",
+      "breakpoints": true
     }
   ]
 }

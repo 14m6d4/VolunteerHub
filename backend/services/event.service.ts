@@ -1,7 +1,7 @@
 import { and, arrayContains, asc, desc, eq, gt, gte, ilike, inArray, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { db } from "../db/client.ts";
-import { discussions, eventStatus, events, posts, registrations, reports, users } from "../db/schema.ts";
+import { eventStatus, events, posts, registrations, reports, users } from "../db/schema.ts";
 import { EventStatus } from "../types/event.ts";
 import { RegistrationStatus } from "../types/registration.ts";
 import { ReportTargetType } from "../types/report.ts";
@@ -269,8 +269,6 @@ export const EventService = {
             return row!;
         });
 
-        await db.insert(discussions).values({ eventId: approved.id }).onConflictDoNothing();
-
         await notify({ userId: approved.managerId }, NotificationType.EVENT_APPROVED,
             { eventId: approved.id, eventTitle: approved.title }, adminId);
         return toEvent(approved);
@@ -322,7 +320,7 @@ export const EventService = {
 
         try {
             const images = await imagesDeletedWithEvents(eq(events.id, event.id));
-            // The registrations, posts and discussion go with the event (foreign keys).
+            // The registrations and posts go with the event (foreign keys).
             await db.delete(events).where(eq(events.id, event.id));
             await deleteImages(...images);
 
