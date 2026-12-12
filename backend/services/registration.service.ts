@@ -7,7 +7,8 @@ import { RegistrationStatus } from "../types/registration.ts";
 import { notify } from "./notification.service.ts";
 import { NotificationType } from "../types/notification.ts";
 import { getEventRow, toEvent, toRegistration } from "../utils/event.util.ts";
-import { ModerationService, type Actor } from "./moderation.service.ts";
+import { ModerationService } from "./moderation.service.ts";
+import type { Caller, UserRole } from "../types/user.ts";
 import { isUniqueViolation, isUuid, toLean } from "../utils/user.util.ts";
 
 const getRegistrationRow = async (regId: string) => {
@@ -109,7 +110,7 @@ export const RegistrationService = {
         return { message: "Registration cancelled successfully" };
     },
 
-    async approveRegistration(regId: string, managerId: string, managerRole: string) {
+    async approveRegistration(regId: string, managerId: string, managerRole: UserRole) {
         const { reg, event } = await getRegistrationWithEvent(regId);
         await ModerationService.assertModerator({ id: managerId, role: managerRole }, { event });
 
@@ -140,7 +141,7 @@ export const RegistrationService = {
         return toMemberRegistration(approved);
     },
 
-    async rejectRegistration(regId: string, managerId: string, managerRole: string) {
+    async rejectRegistration(regId: string, managerId: string, managerRole: UserRole) {
         const { reg, event } = await getRegistrationWithEvent(regId);
         await ModerationService.assertModerator({ id: managerId, role: managerRole }, { event });
 
@@ -159,7 +160,7 @@ export const RegistrationService = {
         return { message: "Registration rejected and removed" };
     },
 
-    async getRegistrationsForEvent(eventId: string, query: any, actor: Actor) {
+    async getRegistrationsForEvent(eventId: string, query: any, actor: Caller) {
         const event = await getEventRow(eventId);
         if (!event) throw createHttpError(404, "Event not found");
 
@@ -203,7 +204,7 @@ export const RegistrationService = {
         return rows.map(({ registration, event }) => ({ ...toMemberRegistration(registration), eventId: toEvent(event) }));
     },
 
-    async kickMember(regId: string, actorId: string, actorRole: string) {
+    async kickMember(regId: string, actorId: string, actorRole: UserRole) {
         const { reg, event } = await getRegistrationWithEvent(regId);
         await ModerationService.assertModerator({ id: actorId, role: actorRole }, { event });
 

@@ -14,7 +14,7 @@ const sendCalendar = (res: Response, { filename, body }: { filename: string; bod
 export const CalendarController = {
     async event(req: Request, res: Response, next: NextFunction) {
         try {
-            const userId = (req.user as any)._id;
+            const userId = req.caller!.id;
             return sendCalendar(res, await CalendarService.eventCalendar(req.params.id as string, userId));
         } catch (err) {
             next(err);
@@ -23,7 +23,7 @@ export const CalendarController = {
 
     async mine(req: Request, res: Response, next: NextFunction) {
         try {
-            const userId = (req.user as any)._id;
+            const userId = req.caller!.id;
             return sendCalendar(res, await CalendarService.myCalendar(userId));
         } catch (err) {
             next(err);

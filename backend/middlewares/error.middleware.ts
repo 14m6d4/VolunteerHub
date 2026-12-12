@@ -9,6 +9,8 @@ export default function errorHandler(err: unknown, req: Request, res: Response, 
   let statusCode = 500;
   let status = 'error';
   let message = 'Internal Server Error';
+  // A machine-readable reason the client acts on, such as "banned" (auth.middleware).
+  let code: string | undefined;
 
   if (err instanceof AppError) {
     statusCode = err.statusCode || 500;
@@ -19,6 +21,7 @@ export default function errorHandler(err: unknown, req: Request, res: Response, 
     statusCode = e.statusCode || e.status || statusCode;
     status = e.status || status;
     message = e.message || message;
+    if (e.code === 'banned') code = e.code;
   } else if (err instanceof Error && process.env.NODE_ENV !== 'production') {
     // An unexpected error's message is for the logs, not the client: a driver
     // error names tables, constraints and the values that broke them. Only
@@ -36,6 +39,7 @@ export default function errorHandler(err: unknown, req: Request, res: Response, 
   const payload: any = {
     status,
     message,
+    ...(code ? { code } : {}),
   };
 
   if (process.env.NODE_ENV !== 'production' && err instanceof Error) {

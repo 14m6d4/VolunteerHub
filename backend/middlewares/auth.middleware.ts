@@ -1,86 +1,44 @@
 import type { Request, Response, NextFunction } from "express";
 import createHttpError from "http-errors";
-import { findUserById } from "../services/user.service.ts";
-import { type IUserDocument } from "../types/user.ts";
-import { isBanned, banMessage } from "../utils/ban.util.ts";
-import { tokenVersionMatches, verifyToken } from "../utils/jwt.util.ts";
-import { type ITokenPayload } from "../types/user.ts";
-
-type JwtPayload = ITokenPayload;
+import type { Caller, IUserDocument } from "../types/user.ts";
+import { banMessage, resolve } from "../services/session.service.ts";
 
 export interface AuthenticatedRequest extends Request {
+    caller: Caller;
     user: IUserDocument;
 }
 
-export async function authMiddleware(req: Request, res: Response, next: NextFunction) {
+const refusals = {
+    missing: () => createHttpError(401, "Authentication token missing"),
+    invalid: () => createHttpError(401, "Invalid or expired token"),
+    revoked: (user?: IUserDocument) => createHttpError(401, user ? "Invalid or expired token" : "User no longer exists"),
+    banned: (user?: IUserDocument) => createHttpError(403, banMessage(user ?? {}), { code: "banned" }),
+    inactive: () => createHttpError(403, "Account is inactive."),
+};
+
+export async function authMiddleware(req: Request, _res: Response, next: NextFunction) {
     try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith("Bearer ")) {
-            return next(createHttpError(401, "Authentication token missing"));
-        }
-        const token = authHeader.split(" ")[1]!;
-
-        let decoded: JwtPayload;
-        try {
-            decoded = verifyToken(token);
-        } catch (err: any) {
-            console.error("JWT verification failed:", err.name, err.message);
-            return next(createHttpError(401, "Invalid or expired token"));
-        }
-
-        const user = await findUserById(decoded.id);
-
-        if (!user) {
-            return next(createHttpError(401, "User no longer exists"));
-        }
-
-        // A password change, reset or ban bumps token_version and so revokes
-        // every token signed before it.
-        if (!tokenVersionMatches(decoded, user)) {
-            return next(createHttpError(401, "Invalid or expired token"));
-        }
-
-        // Checked on every request, not just at login: tokens live for a day, so
-        // a ban issued mid-session would otherwise not take effect until the
-        // token expired.
-        if (isBanned(user)) {
-            return next(createHttpError(403, banMessage(user)));
-        }
-
-        if (!user.isActive) {
-            return next(createHttpError(403, "Account is inactive."));
-        }
-
-        (req as any).user = user;
+        const r = await resolve(req.headers.authorization);
+        if (!r.ok) return next(refusals[r.reason](r.user));
+        req.caller = r.caller;
+        req.user = r.user;
         return next();
     } catch {
         return next(createHttpError(500, "Authentication failed"));
     }
 }
 
-export async function optionalAuthMiddleware(req: Request, res: Response, next: NextFunction) {
+// A refused token leaves the request anonymous rather than rejected: these
+// routes are public, they just lose the personalised view.
+export async function optionalAuthMiddleware(req: Request, _res: Response, next: NextFunction) {
     try {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith("Bearer ")) {
-            return next();
+        const r = await resolve(req.headers.authorization);
+        if (r.ok) {
+            req.caller = r.caller;
+            req.user = r.user;
         }
-        const token = authHeader.split(" ")[1]!;
-        let decoded: JwtPayload;
-        try {
-            decoded = verifyToken(token);
-        } catch (err: any) {
-            console.error("JWT verification failed:", err.name, err.message);
-            return next();
-        }
-        const user = await findUserById(decoded.id);
-
-        // A banned user stays anonymous here rather than being rejected: these
-        // routes are public, they just lose the personalised view.
-        if (user && tokenVersionMatches(decoded, user) && !isBanned(user) && user.isActive) {
-            (req as any).user = user;
-        }
-        return next();
     } catch {
-        return next();
+        // anonymous
     }
+    return next();
 }

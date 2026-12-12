@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
-import type { UpdateProfileData, IUser } from '../types/user.ts';
+import type { Caller, UpdateProfileData, IUser } from '../types/user.ts';
 import { UserRole } from '../types/user.ts';
 import AppError from '../utils/appError.ts';
 import { db } from '../db/client.ts';
@@ -8,7 +8,6 @@ import { EventStatus } from '../types/event.ts';
 import { comparePassword, hashPassword } from '../utils/password.util.ts';
 import { isUniqueViolation, isUuid, normalizeEmail, toLean, toUser } from '../utils/user.util.ts';
 import { containsPattern } from '../utils/sql.util.ts';
-import { isDemoAccount } from '../utils/demo.util.ts';
 import { countFriends, listFriends } from './friendship.service.ts';
 import { imagesDeletedWithEvents } from '../utils/event.util.ts';
 import { deleteImages, saveImage } from './image.service.ts';
@@ -32,13 +31,14 @@ export const findUserById = async (id: string): Promise<IUser | null> => {
 };
 
 export async function updateProfileWithPasswordCheck(
-  userId: string,
+  caller: Caller,
   currentPassword: string | undefined,
   updateData: UpdateProfileData,
   // A new Profile picture as raw bytes; stored only after every check passed.
   picture?: Buffer
 ): Promise<IUser> {
 
+  const userId = caller.id;
   const user = await getRow(userId);
 
   if (!user) {
@@ -48,7 +48,7 @@ export async function updateProfileWithPasswordCheck(
   const isChangingPassword = !!(updateData as any).password;
 
   // Demo accounts are shared: a new password or username would spoil them for the next visitor.
-  if (isDemoAccount(user.email)) {
+  if (caller.isDemo) {
     if (isChangingPassword) throw new AppError("Demo accounts can't change their password", 403);
     if (updateData.username && updateData.username !== user.username) {
       throw new AppError("Demo accounts can't change their username", 403);

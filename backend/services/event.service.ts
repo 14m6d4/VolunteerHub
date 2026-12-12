@@ -8,13 +8,13 @@ import { ReportTargetType } from "../types/report.ts";
 import { notify } from "./notification.service.ts";
 import { NotificationType } from "../types/notification.ts";
 import { imagesDeletedWithEvents, getEventRow, toEvent } from "../utils/event.util.ts";
-import { ModerationService, type Actor } from "./moderation.service.ts";
+import { ModerationService } from "./moderation.service.ts";
+import type { Caller } from "../types/user.ts";
 import { isMember, memberEventIds, memberIds, memberRegistration } from "./registration.service.ts";
 import { deleteImages, saveImage } from "./image.service.ts";
 import { getPostRow, postLikerIds, toPost } from "../utils/post.util.ts";
 import { containsPattern } from "../utils/sql.util.ts";
 import { isUuid, toLean } from "../utils/user.util.ts";
-import { isDemoAccount } from "../utils/demo.util.ts";
 import { UserRole } from "../types/user.ts";
 
 // Who sees an event (GLOSSARY.md: Published event): everyone when it is
@@ -23,7 +23,7 @@ import { UserRole } from "../types/user.ts";
 const PUBLISHED: string[] = [EventStatus.APPROVED, EventStatus.FINISHED];
 
 /** SQL condition: the viewer can see the event; undefined (no condition) for admins. */
-export function visibleTo(viewer: Actor | undefined): SQL | undefined {
+export function visibleTo(viewer: Pick<Caller, "id" | "role"> | undefined): SQL | undefined {
     if (viewer?.role === UserRole.Admin) return undefined;
     const published = inArray(events.status, [EventStatus.APPROVED, EventStatus.FINISHED]);
     if (!viewer) return published;
@@ -35,7 +35,7 @@ export function visibleTo(viewer: Actor | undefined): SQL | undefined {
 }
 
 /** The event row if the viewer can see it; 404 "Event not found" otherwise, never 403. */
-export async function loadEventAs(viewer: Actor | undefined, eventId: string) {
+export async function loadEventAs(viewer: Pick<Caller, "id" | "role"> | undefined, eventId: string) {
     const event = await getEventRow(eventId);
     if (!event) throw createHttpError(404, "Event not found");
     if (PUBLISHED.includes(event.status)) return event;
@@ -110,7 +110,7 @@ export const EventService = {
     },
 
     /** `cover` is the Cover image's raw bytes; it is saved only once the event and the actor check out. */
-    async updateEvent(eventId: string, updates: EventInput, currentUserId: string, currentUserRole: string, cover?: Buffer) {
+    async updateEvent(eventId: string, updates: EventInput, currentUserId: string, currentUserRole: UserRole, cover?: Buffer) {
         const event = await getEventRow(eventId);
         if (!event) throw createHttpError(404, "Event not found");
         await ModerationService.assertModerator({ id: currentUserId, role: currentUserRole }, { event });
@@ -141,7 +141,7 @@ export const EventService = {
         return toEvent(updated!);
     },
 
-    async getEventById(eventId: string, viewer?: Actor) {
+    async getEventById(eventId: string, viewer?: Caller) {
         const event = await loadEventAs(viewer, eventId);
         // No email: this route is public, so it would hand every manager's address to anyone.
         const [manager] = await db.select({ id: users.id, name: users.name }).from(users)
@@ -215,7 +215,7 @@ export const EventService = {
         }
 
         // Whatever the filters ask for, the viewer sees only what visibleTo lets them.
-        const visible = visibleTo(filters.viewer as Actor | undefined);
+        const visible = visibleTo(filters.viewer as Caller | undefined);
         if (visible) conditions.push(visible);
 
         const where = and(...conditions);
@@ -278,7 +278,7 @@ export const EventService = {
 
     // The event's pinned post is the one with the `pinned` flag; pinning one unpins the rest,
     // and pinning the pinned post again unpins it.
-    async pinPostOnEvent(eventId: string, postId: string, managerId: string, managerRole: string) {
+    async pinPostOnEvent(eventId: string, postId: string, managerId: string, managerRole: UserRole) {
         const event = await getEventRow(eventId);
         if (!event) throw createHttpError(404, "Event not found");
         await ModerationService.assertModerator({ id: managerId, role: managerRole }, { event });
@@ -296,7 +296,7 @@ export const EventService = {
         return toPost(pinned, (await postLikerIds([pinned.id])).get(pinned.id) ?? []);
     },
 
-    async getEventStats(eventId: string, actorId: string, actorRole: string) {
+    async getEventStats(eventId: string, actorId: string, actorRole: UserRole) {
         const event = await getEventRow(eventId);
         if (!event) throw createHttpError(404, "Event not found");
         await ModerationService.assertModerator({ id: actorId, role: actorRole }, { event });
@@ -311,14 +311,14 @@ export const EventService = {
         };
     },
 
-    async deleteEvent(eventId: string, actorId: string, actorRole: string, actorEmail: string) {
+    async deleteEvent(eventId: string, caller: Caller) {
         // Lookup and authorization sit outside the try: the catch below turns
         // everything into a 500, which would mask the 404 and the 403.
         const event = await getEventRow(eventId);
         if (!event) throw createHttpError(404, "Event not found");
         // The next visitor comes to see the demo events; edits are undone by the demo reset (#111).
-        if (isDemoAccount(actorEmail)) throw createHttpError(403, "Demo accounts can't delete events");
-        await ModerationService.assertModerator({ id: actorId, role: actorRole }, { event });
+        if (caller.isDemo) throw createHttpError(403, "Demo accounts can't delete events");
+        await ModerationService.assertModerator(caller, { event });
 
         try {
             const images = await imagesDeletedWithEvents(eq(events.id, event.id));
@@ -333,7 +333,7 @@ export const EventService = {
         }
     },
 
-    async completeEvent(eventId: string, actorId: string, actorRole: string) {
+    async completeEvent(eventId: string, actorId: string, actorRole: UserRole) {
         const event = await getEventRow(eventId);
         if (!event) throw createHttpError(404, "Event not found");
         await ModerationService.assertModerator({ id: actorId, role: actorRole }, { event });

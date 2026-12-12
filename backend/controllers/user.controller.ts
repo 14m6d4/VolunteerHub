@@ -4,7 +4,7 @@ import type { UpdateProfileData } from '../types/user.ts';
 import type { AuthenticatedRequest } from '../middlewares/auth.middleware.ts';
 import AppError from '../utils/appError.ts';
 import * as userService from '../services/user.service.ts';
-import { generateAuthToken } from '../utils/jwt.util.ts';
+import { issueToken } from '../services/session.service.ts';
 import { MAX_IMAGE_BYTES } from '../services/image.service.ts';
 
 export type SecureUpdateProfilePayload = UpdateProfileData & {
@@ -13,8 +13,6 @@ export type SecureUpdateProfilePayload = UpdateProfileData & {
 
 export async function updateProfileSecure(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const userId = req.user._id.toString();
-
     const { currentPassword, ...updateData }: SecureUpdateProfilePayload = req.body;
 
     // Transport parsing only: a data URL becomes raw bytes for the User module,
@@ -27,10 +25,10 @@ export async function updateProfileSecure(req: AuthenticatedRequest, res: Respon
       delete updateData.profilePicture;
     }
 
-    const updatedUser = await updateProfileWithPasswordCheck(userId, currentPassword, updateData, picture);
+    const updatedUser = await updateProfileWithPasswordCheck(req.caller, currentPassword, updateData, picture);
 
     // The change revoked every earlier token, this request's too, so hand back a fresh one.
-    const accessToken = (updateData as { password?: string }).password ? generateAuthToken(updatedUser) : undefined;
+    const accessToken = (updateData as { password?: string }).password ? issueToken(updatedUser) : undefined;
 
     return res.status(200).json({
       message: 'Profile updated successfully',
@@ -114,7 +112,7 @@ import { ReportService } from '../services/report.service.ts';
 
 export async function reportUser(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const reporterId = req.user._id.toString();
+    const reporterId = req.caller.id;
     const { targetId, reason, description } = req.body;
     await ReportService.reportUser(reporterId, targetId, reason, description);
     return res.status(201).json({ status: 'success', message: 'Report submitted' });

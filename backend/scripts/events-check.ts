@@ -162,12 +162,12 @@ await check('the event conflict check flags an overlapping joined event', async 
   assert.equal(reg.status, 201, JSON.stringify(reg.data));
   assert.equal((await call('POST', `/api/register/${reg.data.data._id}/approve`, undefined, mgr.token)).status, 200);
 
-  const asVol = { id: vol.id, role: UserRole.Volunteer };
+  const asVol = { id: vol.id, role: UserRole.Volunteer, isDemo: false };
   const hit = await EventService.getEventById(y, asVol);
   assert.equal(hit.hasConflict, true);
   assert.deepEqual((hit.conflictingEvents as any[]).map((e) => e.title), [title('conflict_x')]);
   assert.equal((await EventService.getEventById(x, asVol)).hasConflict, false, 'not its own conflict');
-  assert.equal((await EventService.getEventById(y, { id: vol2.id, role: UserRole.Volunteer })).hasConflict, false);
+  assert.equal((await EventService.getEventById(y, { id: vol2.id, role: UserRole.Volunteer, isDemo: false })).hasConflict, false);
 });
 
 await check('an event tells its viewer whether they are a member or a moderator', async () => {

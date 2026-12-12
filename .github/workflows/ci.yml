@@ -107,6 +107,7 @@ jobs:
       - run: npm run check:notifications
       - run: npm run check:authz
       - run: npm run check:observability
+      - run: npm run check:session
       - run: npm run check:uploads
       - run: npm run check:calendar
       # Last, because it wipes the database: proves the demo dataset fits the schema

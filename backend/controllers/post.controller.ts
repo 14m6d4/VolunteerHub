@@ -4,8 +4,8 @@ import { PostService } from "../services/post.service.ts";
 export const PostController = {
     async create(req: Request, res: Response, next: NextFunction) {
         try {
-            const userId = (req.user as any)._id;
-            const userRole = (req.user as any).role;
+            const userId = req.caller!.id;
+            const userRole = req.caller!.role;
 
             const { discussionId, eventId, content } = req.body;
 
@@ -27,9 +27,9 @@ export const PostController = {
     async like(req: Request, res: Response, next: NextFunction) {
         try {
             const post = await PostService.likePost(
-                (req.user as any)._id,
+                req.caller!.id,
                 req.params.postId as string,
-                { id: (req.user as any)._id.toString(), role: (req.user as any).role }
+                req.caller!
             );
             res.json({ success: true, data: post });
         } catch (err) {
@@ -41,8 +41,8 @@ export const PostController = {
         try {
             const post = await PostService.deletePost(
                 req.params.postId as string,
-                (req.user as any)._id,
-                (req.user as any).role
+                req.caller!.id,
+                req.caller!.role
             );
             res.json({ success: true, data: post });
         } catch (err) {
@@ -53,7 +53,7 @@ export const PostController = {
     async getById(req: Request, res: Response, next: NextFunction) {
         try {
             const post = await PostService.getPostById(req.params.postId as string,
-                { id: (req.user as any)._id.toString(), role: (req.user as any).role });
+                req.caller!);
             res.json({ success: true, data: post });
         } catch (err) {
             next(err);
