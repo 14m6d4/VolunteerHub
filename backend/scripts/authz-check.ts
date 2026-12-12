@@ -183,12 +183,15 @@ await check("manager cannot complete, delete or read stats of another manager's 
 await check('member list does not leak emails to non-organisers', async () => {
   // The roster must actually contain an approved member, otherwise an empty
   // list would pass this check without proving anything.
+  // The roster of an unpublished event is hidden from its members, so publish it for the check.
   await db.update(registrations).set({ status: 'approved' }).where(eq(registrations.id, victimReg!.id));
+  await db.update(events).set({ status: 'approved' }).where(eq(events.id, victimEvent!.id));
   const res = await fetch(`${base}/api/register/${victimEvent!.id}`, { headers: H });
   const body = await res.text();
+  await db.update(events).set({ status: 'pending' }).where(eq(events.id, victimEvent!.id));
+  await db.update(registrations).set({ status: 'pending' }).where(eq(registrations.id, victimReg!.id));
   assert.ok(body.includes(`zz_vol_${stamp}`), 'the approved member should still be listed');
   assert.ok(!body.includes('@test.local'), 'an email address was exposed');
-  await db.update(registrations).set({ status: 'pending' }).where(eq(registrations.id, victimReg!.id));
 });
 
 await check("an event's .ics is only for volunteers approved for it", async () => {
@@ -255,7 +258,7 @@ await check("a post in an event's discussion is moderated by that event's manage
 await check("a discussion's posts are listed to signed-in users only", async () => {
   const [discussion] = await db.select().from(discussions).where(eq(discussions.eventId, victimEvent!.id));
   assert.equal((await fetch(`${base}/api/groups/${discussion!.id}/posts`)).status, 401, 'anonymous caller');
-  assert.equal((await fetch(`${base}/api/groups/${discussion!.id}/posts`, { headers: auth(attacker) })).status, 200);
+  assert.equal((await fetch(`${base}/api/groups/${discussion!.id}/posts`, { headers: auth(victimMgr) })).status, 200);
 });
 
 await check('a post in no event is deleted by its author or an admin only', async () => {
@@ -421,6 +424,72 @@ await check('admins see reports of every type, post reports included, and resolv
   assert.equal((await setStatus(userReport, 'resolved', victimAdmin)).status, 200);
   assert.equal((await userRow(troll.id))?.isBanned, true, 'the reported user is banned');
 });
+
+// --- an unpublished event and its content are hidden: 404, never 403 ------
+
+{
+  const owner = await mkUser('visowner', UserRole.Manager);
+  const member = await mkUser('vismember', UserRole.Volunteer);
+  const outsider = await mkUser('visoutsider', UserRole.Volunteer);
+  const viewers = [
+    ['anonymous', undefined], ['volunteer', outsider], ["other event's manager", evilMgr],
+    ['member', member], ['event manager', owner], ['admin', victimAdmin],
+  ] as const;
+  // Who sees each status: published to all; otherwise moderators, plus members once cancelled.
+  const sees: Record<string, string[]> = {
+    approved: viewers.map(([who]) => who),
+    pending: ['event manager', 'admin'],
+    cancelled: ['member', 'event manager', 'admin'],
+  };
+  for (const status of ['pending', 'cancelled', 'approved'] as const) {
+    await check(`a ${status} event is visible only to whom it should be, on all six routes`, async () => {
+      const [ev] = await db.insert(events).values({
+        title: `zz vis ${status}`, startAt: new Date(Date.now() + 864e5), managerId: owner.id, status,
+      }).returning();
+      await db.insert(registrations).values({ eventId: ev!.id, volunteerId: member.id, status: 'approved' });
+      const [discussion] = await db.insert(discussions).values({ eventId: ev!.id }).returning();
+      const postId = (await db.insert(posts).values({ eventId: ev!.id, authorId: owner.id, content: 'c' }).returning())[0]!.id;
+      const routes: [string, boolean][] = [ // path, needs sign-in
+        [`/api/events/${ev!.id}`, false],
+        [`/api/events/${ev!.id}/posts`, false],
+        [`/api/comments/post/${postId}`, false],
+        [`/api/posts/${postId}`, true],
+        [`/api/groups/${discussion!.id}/posts`, true],
+        [`/api/register/${ev!.id}`, true],
+      ];
+      for (const [who, u] of viewers) {
+        for (const [path, signedIn] of routes) {
+          const res = await fetch(`${base}${path}`, u ? { headers: auth(u) } : {});
+          // Anonymous callers never reach the gate of a signed-in-only route.
+          const want = !u && signedIn ? 401 : sees[status]!.includes(who) ? 200 : 404;
+          assert.equal(res.status, want, `${who}, GET ${path}`);
+        }
+      }
+    });
+  }
+
+  await check('liking and commenting on a pending event\'s post is hidden too: 404, but the event manager succeeds', async () => {
+    const [ev] = await db.insert(events).values({
+      title: 'zz vis writes', startAt: new Date(Date.now() + 864e5), managerId: owner.id, status: 'pending',
+    }).returning();
+    const postId = (await db.insert(posts).values({ eventId: ev!.id, authorId: owner.id, content: 'c' }).returning())[0]!.id;
+    const commentId = (await db.insert(comments).values({ postId, authorId: owner.id, content: 'c' }).returning())[0]!.id;
+    const writes: [string, object?][] = [
+      [`/api/posts/${postId}/like`],
+      [`/api/comments/post/${postId}`, { content: 'hi' }],
+      [`/api/comments/like/${commentId}`],
+    ];
+    for (const [who, u, want] of [['volunteer', outsider, 404], ['event manager', owner, null]] as const) {
+      for (const [p, body] of writes) {
+        const res = await fetch(`${base}${p}`, {
+          method: 'POST', headers: { ...auth(u), 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}),
+        });
+        if (want) assert.equal(res.status, want, `${who}, POST ${p}`);
+        else assert.ok(res.ok, `${who}, POST ${p}: ${res.status}`);
+      }
+    }
+  });
+}
 
 // --- bans apply to tokens issued before the ban --------------------------
 

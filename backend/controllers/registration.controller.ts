@@ -1,5 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { RegistrationService } from "../services/registration.service.ts";
+// The gate lives here: registration.service is imported by event.service, so it cannot import it back.
+import { loadEventAs } from "../services/event.service.ts";
 
 export const RegistrationController = {
     async register(req: Request, res: Response, next: NextFunction) {
@@ -52,7 +54,9 @@ export const RegistrationController = {
         try {
             const eventId = req.params.eventId as string;
             const user = req.user as any;
-            const items = await RegistrationService.getRegistrationsForEvent(eventId, req.query, { id: user._id, role: user.role });
+            const actor = { id: user._id.toString(), role: user.role };
+            await loadEventAs(actor, eventId);
+            const items = await RegistrationService.getRegistrationsForEvent(eventId, req.query, actor);
             return res.json({ success: true, data: items });
         } catch (err) {
             next(err);

@@ -2,19 +2,21 @@ import { and, desc, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { db } from "../db/client.ts";
 import { commentLikes, comments, users } from "../db/schema.ts";
-import { ModerationService } from "./moderation.service.ts";
+import { ModerationService, type Actor } from "./moderation.service.ts";
+import { assertPostVisible } from "./post.service.ts";
 import { notify } from "./notification.service.ts";
 import { NotificationType } from "../types/notification.ts";
 import { commentLikerIds, getCommentRow, getPostRow, toComment } from "../utils/post.util.ts";
-import { isUuid, toLean } from "../utils/user.util.ts";
+import { toLean } from "../utils/user.util.ts";
 
 const withLikeIds = async (row: typeof comments.$inferSelect) =>
     toComment(row, (await commentLikerIds([row.id])).get(row.id) ?? []);
 
 export const CommentService = {
-    async createComment(userId: string, postId: string, content: string) {
+    async createComment(userId: string, postId: string, content: string, viewer: Actor) {
         const post = await getPostRow(postId);
         if (!post) throw createHttpError(404, "Post not found");
+        await assertPostVisible(viewer, post);
         if (!content) throw createHttpError(400, "Comment content is required");
 
         const [comment] = await db.insert(comments).values({ postId: post.id, authorId: userId, content }).returning();
@@ -29,8 +31,10 @@ export const CommentService = {
         return toComment(comment!, []);
     },
 
-    async getCommentsByPost(postId: string) {
-        if (!isUuid(postId)) return [];
+    async getCommentsByPost(postId: string, viewer: Actor | undefined) {
+        const post = await getPostRow(postId);
+        if (!post) return [];
+        await assertPostVisible(viewer, post);
         const rows = await db.select({
             comment: comments,
             author: { id: users.id, name: users.name, username: users.username, profilePicture: users.profilePicture },
@@ -45,9 +49,12 @@ export const CommentService = {
         }));
     },
 
-    async likeComment(userId: string, commentId: string) {
+    async likeComment(userId: string, commentId: string, viewer: Actor) {
         const comment = await getCommentRow(commentId);
         if (!comment) throw createHttpError(404, "Comment not found");
+        const post = await getPostRow(comment.postId);
+        if (!post) throw createHttpError(404, "Comment not found");
+        await assertPostVisible(viewer, post);
 
         // Liking again takes the like back.
         const removed = await db.delete(commentLikes)

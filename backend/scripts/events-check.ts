@@ -118,7 +118,8 @@ await check('a manager creates an event, which waits for admin approval', async 
 });
 
 await check('an event is read by id with its manager, and a bad id is a 404', async () => {
-  const res = await call('GET', `/api/events/${evId}`);
+  assert.equal((await call('GET', `/api/events/${evId}`)).status, 404, 'pending: hidden from the public');
+  const res = await call('GET', `/api/events/${evId}`, undefined, mgr.token);
   assert.equal(res.status, 200, JSON.stringify(res.data));
   const { event, conflictingEvents, hasConflict } = res.data.data;
   assert.equal(event._id, evId);

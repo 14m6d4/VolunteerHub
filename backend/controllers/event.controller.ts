@@ -110,7 +110,7 @@ export const EventController = {
 
     async getPosts(req: Request, res: Response, next: NextFunction) {
         try {
-            const posts = await import("../services/post.service.ts").then(m => m.PostService.getPostsByEvent(req.params.id as string));
+            const posts = await import("../services/post.service.ts").then(m => m.PostService.getPostsByEvent(req.params.id as string, req.user ? { id: (req.user as any)._id.toString(), role: (req.user as any).role } : undefined));
             return res.json({ success: true, data: posts });
         } catch (err) {
             next(err);
