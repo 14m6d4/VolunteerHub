@@ -54,22 +54,13 @@ import {
 } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
-import { apiFetch } from '@/services/api';
+import { listAdminEvents, type AdminEvent } from '@/services/event.service';
+import { approveEvent, deleteEvent } from '@/services/admin.service';
 
 
-interface BackendEvent {
-  _id: string;
-  title: string;
-  description: string;
-  startAt: string;
-  location: string;
-  currentMembers: number;
-  tags: string[];
-  status: 'draft' | 'pending' | 'approved' | 'cancelled' | 'finished';
-}
 
 export default function EventsManagement() {
-  const [events, setEvents] = useState<BackendEvent[]>([]);
+  const [events, setEvents] = useState<AdminEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -83,25 +74,15 @@ export default function EventsManagement() {
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
 
-  const [eventToDelete, setEventToDelete] = useState<BackendEvent | null>(null);
-  const [eventToReject, setEventToReject] = useState<BackendEvent | null>(null);
+  const [eventToDelete, setEventToDelete] = useState<AdminEvent | null>(null);
+  const [eventToReject, setEventToReject] = useState<AdminEvent | null>(null);
 
   const fetchEvents = async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (searchQuery) params.append('q', searchQuery);
-      if (statusFilter !== 'all') params.append('status', statusFilter);
-      if (statusFilter === 'all') params.append('status', 'all');
-
-      params.append('page', currentPage.toString());
-      params.append('limit', rowsPerPage.toString());
-
-      const res = await apiFetch(`/events?${params.toString()}`);
-      if (res.success) {
-        setEvents(res.items);
-        setTotalPages(Math.ceil(res.total / rowsPerPage));
-      }
+      const res = await listAdminEvents({ q: searchQuery || undefined, status: statusFilter, page: currentPage, limit: rowsPerPage });
+      setEvents(res.items);
+      setTotalPages(Math.ceil(res.total / rowsPerPage));
     } catch (error) {
       console.error(error);
       toast.error("Failed to fetch events");
@@ -117,7 +98,7 @@ export default function EventsManagement() {
   // Handlers
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      setSelectedRows(new Set(events.map(e => e._id)));
+      setSelectedRows(new Set(events.map(e => e.id)));
     } else {
       setSelectedRows(new Set());
     }
@@ -133,9 +114,9 @@ export default function EventsManagement() {
     setSelectedRows(newSelected);
   };
 
-  const handleApprove = async (event: BackendEvent) => {
+  const handleApprove = async (event: AdminEvent) => {
     try {
-      await apiFetch(`/events/${event._id}/approve`, { method: 'PATCH' });
+      await approveEvent(event.id);
       toast.success(`Event "${event.title}" approved successfully`);
       fetchEvents();
     } catch (error) {
@@ -146,7 +127,7 @@ export default function EventsManagement() {
   const handleReject = async () => {
     if (eventToReject) {
       try {
-        await apiFetch(`/events/${eventToReject._id}`, { method: 'DELETE' });
+        await deleteEvent(eventToReject.id);
         toast.success(`Event "${eventToReject.title}" rejected and removed`);
         setEventToReject(null);
         setRejectDialogOpen(false);
@@ -160,7 +141,7 @@ export default function EventsManagement() {
   const handleDelete = async () => {
     if (eventToDelete) {
       try {
-        await apiFetch(`/events/${eventToDelete._id}`, { method: 'DELETE' });
+        await deleteEvent(eventToDelete.id);
         toast.success(`Event "${eventToDelete.title}" deleted successfully`);
         setEventToDelete(null);
         setDeleteDialogOpen(false);
@@ -173,7 +154,7 @@ export default function EventsManagement() {
 
   const handleBulkDelete = async () => {
     for (const id of selectedRows) {
-      await apiFetch(`/events/${id}`, { method: 'DELETE' });
+      await deleteEvent(id);
     }
     toast.success(`${selectedRows.size} events deleted`);
     setSelectedRows(new Set());
@@ -182,7 +163,7 @@ export default function EventsManagement() {
   };
 
   const handleExport = (format: 'csv' | 'json') => {
-    const dataToExport = events.map(({ _id, ...rest }) => ({ id: _id, ...rest }));
+    const dataToExport = events;
 
     if (format === 'csv') {
       downloadFile(toCsv(dataToExport), 'events.csv', 'text/csv');
@@ -314,16 +295,16 @@ export default function EventsManagement() {
               </TableRow>
             ) : (
               events.map((event) => (
-                <TableRow key={event._id} data-state={selectedRows.has(event._id) ? 'selected' : undefined}>
+                <TableRow key={event.id} data-state={selectedRows.has(event.id) ? 'selected' : undefined}>
                   <TableCell>
                     <Checkbox
-                      checked={selectedRows.has(event._id)}
-                      onCheckedChange={(checked) => handleSelectRow(event._id, !!checked)}
+                      checked={selectedRows.has(event.id)}
+                      onCheckedChange={(checked) => handleSelectRow(event.id, !!checked)}
                     />
                   </TableCell>
                   <TableCell className="font-medium">
                     <Link
-                      to={`/events/${event._id}`}
+                      to={`/events/${event.id}`}
                       className="hover:underline hover:text-primary transition-colors"
                     >
                       {event.title}

@@ -5,7 +5,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { FeedPostCard, TrendingEventCard, EventShortcuts, FriendSuggestions } from '@/components/feed';
 import { useAuth } from '@/hooks/useAuth';
 import { getFeed, likePost } from '@/services/feed.service';
-import { getMyRegistrations, getEvents } from '@/services/event.service';
+import { listMyEventShortcuts } from '@/services/event.service';
 import { useFriendSuggestions, useFriendActions } from '@/hooks/useFriends';
 import { createComment, deletePost, deleteComment } from '@/services/post.service';
 import type { FeedPostWithUser, TrendingEvent, FriendSuggestion, EventShortcut } from '@/types/feed';
@@ -178,31 +178,7 @@ export default function FeedPage() {
       }
       setShortcutsLoading(true);
       try {
-        if (user.role === 'manager') {
-          const managedRes = await getEvents({ managerId: user.id, status: 'all' });
-          const managedEvents = managedRes.items || [];
-          interface RawManagedEvent { _id?: string; id?: string; title: string; image: string }
-          setJoinedEvents(managedEvents.map((e: RawManagedEvent) => ({
-            id: (e._id || e.id)!,
-            title: e.title,
-            image: e.image
-          })));
-        } else {
-          const myRegRes = await getMyRegistrations();
-          const myRegs = myRegRes.data || myRegRes || [];
-          interface RawMyReg { eventId?: string | { _id?: string; id?: string; title: string; image: string } }
-          const myEventsList: EventShortcut[] = myRegs
-            .filter((r: RawMyReg) => r.eventId && typeof r.eventId !== 'string')
-            .map((r: RawMyReg) => {
-              const ev = r.eventId as { _id?: string; id?: string; title: string; image: string };
-              return {
-                id: (ev._id || ev.id)!,
-                title: ev.title,
-                image: ev.image
-              };
-            });
-          setJoinedEvents(myEventsList);
-        }
+        setJoinedEvents(await listMyEventShortcuts({ id: user.id || '', role: user.role }));
       } catch (err) {
         console.error("Failed to load shortcuts", err);
       } finally {

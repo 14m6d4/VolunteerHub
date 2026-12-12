@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Input } from '@/components/ui/input';
 import { EventCard } from '@/components/event/event-card';
 import { ManagerEventCard } from '@/components/event/manager-event-card';
-import { formatDate, formatEventDate } from '@/utils/formatDate';
+import { formatDate } from '@/utils/formatDate';
 import { toast } from 'sonner';
 import type { PublicUserProfile, UserRole } from '@/types/user';
 import type { Event } from '@/types/event';
@@ -214,43 +214,7 @@ export default function ProfilePage() {
 
         if (username) {
           try {
-            const eventsRes = await getUserEventsList(username);
-
-            const eventsData = eventsRes.data || eventsRes || [];
-
-            interface RawUserEvent {
-              _id?: string;
-              id?: string;
-              title: string;
-              image: string;
-              startAt?: string;
-              endAt?: string;
-              location: string;
-              currentMembers?: number;
-              tags?: string[];
-              description: string;
-              status?: string;
-            }
-            const userEvents: Event[] = eventsData.map((e: RawUserEvent) => ({
-              id: (e._id || e.id)!,
-              title: e.title,
-              image: e.image,
-              date: formatEventDate(e.startAt || ''),
-              startAt: e.startAt || '',
-              location: e.location,
-              membersCount: e.currentMembers || 0,
-              isJoined: isOwnProfile,
-              isPast: !!(e.endAt && new Date(e.endAt) < new Date()),
-              status: e.endAt && new Date(e.endAt) < new Date() ? 'past' : 'joined',
-              tags: e.tags || [],
-              description: e.description,
-              managerStatus: e.status === 'pending' ? 'pending'
-                : e.status === 'approved' ? 'active'
-                  : e.status === 'finished' ? 'completed'
-                    : 'active'
-            }));
-
-            setEvents(userEvents);
+            setEvents(await getUserEventsList(username, isOwnProfile));
           } catch (err) {
             console.error('Failed to fetch events:', err);
           }

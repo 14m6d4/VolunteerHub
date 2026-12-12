@@ -21,9 +21,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EventCard } from '@/components/event/event-card';
 import { EventDetailModal } from '@/components/event/event-detail';
 import type { Event, EventFilters } from '@/types/event';
-import { getEvents, getMyRegistrations, unregisterEvent, registerEvent, downloadMyCalendar } from '@/services/event.service';
+import { listEventsWithMyStatus, unregisterEvent, registerEvent, downloadMyCalendar } from '@/services/event.service';
 import { useAuth } from '@/hooks/useAuth';
-import { formatEventDate } from '@/utils/formatDate';
 
 export const EventsList = () => {
   const { user, loading: authLoading } = useAuth();
@@ -42,70 +41,7 @@ export const EventsList = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [eventsResponse, registrationsResponse] = await Promise.all([
-        getEvents({ status: 'approved,finished' }),
-        user ? getMyRegistrations() : Promise.resolve({ data: [] })
-      ]);
-
-      const backendEvents = eventsResponse.items || [];
-      const registrations = registrationsResponse?.data || registrationsResponse?.items || [];
-
-      interface RawRegistration {
-        eventId: string | { _id?: string; id?: string };
-        status: string;
-      }
-      const registrationMap = new Map(registrations.map((r: RawRegistration) => {
-        const eventId = typeof r.eventId === 'string' ? r.eventId : r.eventId?._id || r.eventId?.id;
-        return [eventId, r.status];
-      }));
-
-      interface RawEvent {
-        _id?: string;
-        id?: string;
-        title: string;
-        image?: string;
-        startAt?: string;
-        date?: string;
-        location?: string;
-        currentMembers?: number;
-        membersCount?: number;
-        status?: string;
-        tags?: string[];
-        description?: string;
-      }
-      const mappedEvents: Event[] = backendEvents.map((be: RawEvent) => {
-        const eventId = (be._id || be.id)!;
-        const registrationStatus = registrationMap.get(eventId);
-
-        const isApproved = registrationStatus === 'approved';
-        const isPending = registrationStatus === 'pending';
-        const isCompleted = registrationStatus === 'completed';
-        const isJoined = isApproved || isPending || isCompleted;
-
-        const eventDate = new Date(be.startAt || be.date || 0);
-        const isPast = eventDate < new Date() || be.status === 'finished' || isCompleted;
-
-        let status: Event['status'] = 'available';
-        if (isPending) status = 'pending';
-        else if (isApproved) status = 'joined';
-        else if (isPast) status = 'past';
-
-        return {
-          id: eventId,
-          title: be.title,
-          image: be.image ?? '',
-          date: formatEventDate(be.startAt || be.date || ''),
-          location: be.location || 'TBD',
-          membersCount: be.currentMembers || be.membersCount || 0,
-          isJoined,
-          isPast,
-          status,
-          tags: be.tags || [],
-          description: be.description || '',
-        };
-      });
-
-      setEvents(mappedEvents);
+      setEvents(await listEventsWithMyStatus(!!user));
     } catch (error) {
       console.error('Failed to fetch events:', error);
       toast.error('Failed to load events. Please try again.');
