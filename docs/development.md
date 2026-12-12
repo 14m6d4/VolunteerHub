@@ -110,7 +110,7 @@ The project has no unit test framework. Behaviour checks are scripts that start 
 | `npm run check:authz` | horizontal and vertical authorization |
 | `npm run check:users` | sign-up, verification, login, profiles, bans, admin user management |
 | `npm run check:events` | events and registrations |
-| `npm run check:social` | posts, likes, comments, discussions, feed, friends |
+| `npm run check:social` | posts, likes, comments, feed, friends |
 | `npm run check:notifications` | notifications, reports, admin analytics |
 | `npm run check:observability` | request IDs, logs, metrics |
 | `npm run check:uploads` | image storage and cleanup |

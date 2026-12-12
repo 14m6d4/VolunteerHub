@@ -84,4 +84,4 @@ Both need the `Bearer` token, so the frontend fetches the file and hands it to t
 
 ## Data
 
-PostgreSQL holds every domain; the move from MongoDB is recorded in [ADR 0001](adr/0001-move-from-mongodb-to-postgresql.md). Each event has one discussion, which is deleted with it. A post belongs to an event or to none, and goes away with its event; an event's discussion is the posts with its `eventId`. The words used for these concepts are defined in the [glossary](../GLOSSARY.md).
+PostgreSQL holds every domain; the move from MongoDB is recorded in [ADR 0001](adr/0001-move-from-mongodb-to-postgresql.md). A post belongs to an event or to none, and goes away with its event; an event's discussion is the posts with its `eventId` (no table of its own). The words used for these concepts are defined in the [glossary](../GLOSSARY.md).

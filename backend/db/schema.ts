@@ -95,21 +95,10 @@ export const registrations = pgTable("registrations", {
     index("registrations_volunteer_id_idx").on(t.volunteerId),
 ]);
 
-// One discussion per event; it goes with the event.
-export const discussions = pgTable("discussions", {
-    id: uuid("id").primaryKey().defaultRandom(),
-    eventId: uuid("event_id").notNull().unique().references(() => events.id, { onDelete: "cascade" }),
-    // Nothing sets this yet. Whoever adds a lock route must also make createPost refuse posts in a locked discussion.
-    locked: boolean("locked").notNull().default(false),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-// A post belongs to an event, a discussion, or (as before) neither; either parent takes its posts with it.
+// A post belongs to an event or to none; the event takes its posts with it.
 export const posts = pgTable("posts", {
     id: uuid("id").primaryKey().defaultRandom(),
     eventId: uuid("event_id").references(() => events.id, { onDelete: "cascade" }),
-    discussionId: uuid("discussion_id").references(() => discussions.id, { onDelete: "cascade" }),
     authorId: uuid("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     content: text("content"),
     // /uploads/<name>.webp (services/image.service.ts).
@@ -119,7 +108,6 @@ export const posts = pgTable("posts", {
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
     index("posts_event_id_created_at_idx").on(t.eventId, t.createdAt),
-    index("posts_discussion_id_idx").on(t.discussionId),
     index("posts_author_id_idx").on(t.authorId),
 ]);
 
