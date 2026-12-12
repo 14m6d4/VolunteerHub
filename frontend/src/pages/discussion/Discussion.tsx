@@ -16,49 +16,12 @@ import {
   SearchPosts,
   PostDetailDialog
 } from '@/components/discussion';
-import { downloadEventCalendar, getEventById, getEventPosts, getEventRegistrations } from '@/services/event.service';
+import { downloadEventCalendar, getEventDiscussion } from '@/services/event.service';
 import { Button } from '@/components/ui/button';
-import { createPost, likePost } from '@/services/feed.service';
-import { createComment, getComments, deletePost, deleteComment } from '@/services/post.service';
+import { createPost } from '@/services/feed.service';
+import { createComment, getComments, getEventPosts, deletePost, deleteComment, likePost } from '@/services/post.service';
 import type { PostWithUser, CommentWithUser, DiscussionEvent, DiscussionUser } from '@/types/discussion';
 import type { Event } from '@/types/event';
-
-interface RawAuthor {
-  _id?: string;
-  name?: string;
-  username?: string;
-  profilePicture?: string;
-  image?: string;
-  role?: string;
-}
-
-interface RawComment {
-  _id: string;
-  authorId?: string | RawAuthor;
-  content: string;
-  createdAt: string;
-}
-
-interface RawPost {
-  _id: string;
-  authorId?: string | RawAuthor;
-  content?: string;
-  image?: string;
-  createdAt: string;
-  likes?: (string | { _id?: string })[];
-}
-
-interface RawRegistration {
-  status: string;
-  isMember?: boolean;
-  createdAt?: string;
-  volunteerId?: { _id?: string; id?: string; name?: string; username?: string; email?: string; profilePicture?: string };
-}
-
-function resolveAuthor(authorId: string | RawAuthor | undefined): RawAuthor {
-  if (!authorId) return {};
-  return typeof authorId === 'string' ? { _id: authorId } : authorId;
-}
 
 export default function DiscussionPage() {
   const { eventId, postId } = useParams<{ eventId: string; postId?: string }>();
@@ -110,23 +73,7 @@ export default function DiscussionPage() {
 
   const fetchComments = async (postId: string) => {
     try {
-      const res = await getComments(postId);
-      const mappedComments = (res.data || res || []).map((c: RawComment) => {
-        const author = resolveAuthor(c.authorId);
-        return {
-          id: c._id,
-          userId: author._id || 'unknown',
-          content: c.content,
-          timestamp: new Date(c.createdAt),
-          author: {
-            id: author._id || 'unknown',
-            name: author.name || 'Unknown',
-            username: author.username,
-            avatarUrl: author.profilePicture,
-            role: 'volunteer' as const
-          }
-        };
-      });
+      const mappedComments = await getComments(postId);
       setCommentsMap(prev => ({ ...prev, [postId]: mappedComments }));
     } catch (e) {
       console.error(`Failed to fetch comments for ${postId}`, e);
@@ -138,57 +85,13 @@ export default function DiscussionPage() {
       if (!eventId) return;
       setLoading(true);
       try {
-        const [eventData, postsData, registrationsData] = await Promise.all([
-          getEventById(eventId),
-          getEventPosts(eventId),
-          getEventRegistrations(eventId)
+        const [discussion, mappedPosts] = await Promise.all([
+          getEventDiscussion(eventId),
+          getEventPosts(eventId, user?.id),
         ]);
-
-        const eventMembers = (registrationsData?.data || registrationsData || [])
-          .filter((r: RawRegistration) => r.isMember && r.volunteerId)
-          .map((r: RawRegistration) => ({
-            id: r.volunteerId!._id || r.volunteerId!.id,
-            name: r.volunteerId!.name,
-            username: r.volunteerId!.username,
-            email: r.volunteerId!.email,
-            avatarUrl: r.volunteerId!.profilePicture,
-            role: 'volunteer',
-            joinDate: r.createdAt
-          }));
-        setMembers(eventMembers);
-        setViewer(eventData?.data?.viewer || eventData?.viewer || { isMember: false, isModerator: false });
-
-        const rawEvent = eventData?.data?.event || eventData?.event || eventData;
-        const mappedEvent = {
-          ...rawEvent,
-          id: rawEvent._id || rawEvent.id,
-          date: rawEvent.startAt || rawEvent.date,
-          bannerImage: rawEvent.image,
-          membersCount: rawEvent.currentMembers || eventMembers.length,
-          members: eventMembers
-        };
-        setEvent(mappedEvent);
-
-        const mappedPosts = (postsData.data || postsData || []).map((p: RawPost) => {
-          const author = resolveAuthor(p.authorId);
-          return {
-            id: p._id,
-            userId: author._id || 'unknown',
-            content: p.content,
-            imageUrl: p.image,
-            timestamp: new Date(p.createdAt),
-            likes: p.likes?.length || 0,
-            likedByMe: user ? p.likes?.some((l) => (typeof l === 'string' ? l : l._id) === user.id) : false,
-            author: {
-              id: author._id || 'unknown',
-              name: author.name || 'Unknown',
-              username: author.username,
-              avatarUrl: author.profilePicture || author.image,
-              role: author.role || 'volunteer'
-            },
-            comments: []
-          };
-        });
+        setMembers(discussion.members);
+        setViewer(discussion.viewer);
+        setEvent(discussion.event);
 
         setPosts(mappedPosts);
 
@@ -222,27 +125,7 @@ export default function DiscussionPage() {
 
       await createPost(formData);
       toast.success("Post created");
-      const postsData = await getEventPosts(eventId);
-      const mappedPosts = (postsData.data || postsData || []).map((p: RawPost) => {
-        const author = resolveAuthor(p.authorId);
-        return {
-          id: p._id,
-          userId: author._id || 'unknown',
-          content: p.content,
-          imageUrl: p.image,
-          timestamp: new Date(p.createdAt),
-          likes: p.likes?.length || 0,
-          likedByMe: user ? p.likes?.some((l) => (typeof l === 'string' ? l : l._id) === user.id) : false,
-          author: {
-            id: author._id || 'unknown',
-            name: author.name || 'Unknown',
-            username: author.username,
-            avatarUrl: author.profilePicture || author.image,
-            role: author.role || 'volunteer'
-          },
-          comments: []
-        };
-      });
+      const mappedPosts = await getEventPosts(eventId, user.id);
       setPosts(mappedPosts);
       setIsCreatePostOpen(false);
     } catch (e) {
@@ -272,7 +155,7 @@ export default function DiscussionPage() {
 
   const handleAddComment = async (postId: string, content: string) => {
     try {
-      await createComment(postId, { content });
+      await createComment(postId, content);
       fetchComments(postId);
     } catch {
       toast.error("Failed to add comment");

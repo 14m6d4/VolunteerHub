@@ -4,6 +4,7 @@ import { formatEventDate } from "@/utils/formatDate";
 import { managerStatusOf } from "@/utils/eventStatus";
 import type { Event, User } from "@/types/event";
 import type { EventShortcut } from "@/types/feed";
+import type { DiscussionUser } from "@/types/discussion";
 
 /** An event as the API sends it (backend toEvent): `_id` and `id` carry the same value. */
 interface ApiEvent {
@@ -29,7 +30,7 @@ interface ApiRegistration<Populated> {
     volunteerId: Populated;
 }
 
-interface ApiVolunteer { _id: string; name: string; username?: string; email: string }
+interface ApiVolunteer { _id: string; name: string; username?: string; email: string; profilePicture?: string }
 
 interface EventPage { items: ApiEvent[]; total: number }
 
@@ -178,12 +179,6 @@ export async function unregisterEvent(eventId: string) {
     });
 }
 
-export async function getEventRegistrations(eventId: string) {
-    return apiFetch(`/register/${eventId}/`, {
-        method: "GET",
-    });
-}
-
 export async function approveRegistration(registrationId: string) {
     return apiFetch(`/register/${registrationId}/approve`, {
         method: "POST",
@@ -217,14 +212,6 @@ export async function deleteEvent(eventId: string) {
     });
 }
 
-export async function getEventById(eventId: string) {
-    return apiFetch(`/events/${eventId}`);
-}
-
-export async function getEventPosts(eventId: string) {
-    return apiFetch(`/events/${eventId}/posts`);
-}
-
 export async function completeEvent(eventId: string) {
     return apiFetch(`/events/${eventId}/complete`, {
         method: "PATCH",
@@ -244,4 +231,39 @@ export async function downloadEventCalendar(eventId: string) {
 /** Downloads one .ics of every approved event of yours that has not ended. */
 export async function downloadMyCalendar() {
     return downloadCalendar("/register/me/calendar.ics", "volunteerhub-events.ics");
+}
+
+/** A member as the discussion page lists them. */
+export type EventMember = DiscussionUser & { email?: string; joinDate?: string };
+
+/**
+ * What the discussion page shows of an event: the event with its members, the
+ * members, and what the viewer may do (members download the .ics; members and
+ * moderators post).
+ */
+export async function getEventDiscussion(eventId: string) {
+    const [{ data }, registrations] = await Promise.all([
+        apiFetch<{ data: { event: ApiEvent; viewer: { isMember: boolean; isModerator: boolean } } }>(`/events/${eventId}`),
+        apiFetch<{ data: (ApiRegistration<ApiVolunteer> & { createdAt?: string })[] }>(`/register/${eventId}/`),
+    ]);
+    const members: EventMember[] = registrations.data
+        .filter((r) => r.isMember && r.volunteerId)
+        .map((r) => ({
+            id: r.volunteerId._id,
+            name: r.volunteerId.name,
+            username: r.volunteerId.username,
+            email: r.volunteerId.email,
+            avatarUrl: r.volunteerId.profilePicture,
+            role: "volunteer",
+            joinDate: r.createdAt,
+        }));
+    const event = {
+        ...data.event,
+        id: data.event._id,
+        date: data.event.startAt,
+        bannerImage: data.event.image,
+        membersCount: data.event.currentMembers || members.length,
+        members,
+    } as unknown as Event;
+    return { event, members, viewer: data.viewer || { isMember: false, isModerator: false } };
 }

@@ -43,3 +43,7 @@ export interface EventShortcut {
     title: string;
     image: string;
 }
+
+export type FeedItem =
+    | { type: 'post'; data: FeedPostWithUser }
+    | { type: 'trending'; data: TrendingEvent };

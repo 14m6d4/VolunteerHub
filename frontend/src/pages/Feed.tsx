@@ -4,61 +4,12 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FeedPostCard, TrendingEventCard, EventShortcuts, FriendSuggestions } from '@/components/feed';
 import { useAuth } from '@/hooks/useAuth';
-import { getFeed, likePost } from '@/services/feed.service';
+import { getFeed } from '@/services/feed.service';
 import { listMyEventShortcuts } from '@/services/event.service';
 import { useFriendSuggestions, useFriendActions } from '@/hooks/useFriends';
-import { createComment, deletePost, deleteComment } from '@/services/post.service';
-import type { FeedPostWithUser, TrendingEvent, FriendSuggestion, EventShortcut } from '@/types/feed';
+import { createComment, deletePost, deleteComment, likePost } from '@/services/post.service';
+import type { FeedItem, FriendSuggestion, EventShortcut } from '@/types/feed';
 import { toast } from 'sonner';
-import { formatEventDate } from '@/utils/formatDate';
-
-type FeedItem =
-  | { type: 'post'; data: FeedPostWithUser }
-  | { type: 'trending'; data: TrendingEvent };
-
-interface RawAuthor {
-  _id?: string;
-  name?: string;
-  username?: string;
-  profilePicture?: string;
-  role?: string;
-}
-
-interface RawFeedComment {
-  _id: string;
-  authorId?: RawAuthor;
-  content: string;
-  createdAt: string;
-}
-
-interface RawFeedPost {
-  _id: string;
-  authorId?: RawAuthor;
-  content?: string;
-  image?: string;
-  createdAt: string;
-  likes?: string[];
-  eventId?: { _id?: string; title?: string; image?: string };
-  comments?: RawFeedComment[];
-  commentCount?: number;
-}
-
-interface RawTrendingEvent {
-  _id: string;
-  title: string;
-  image: string;
-  startAt?: string;
-  location: string;
-  currentMembers?: number;
-  tags?: string[];
-  description: string;
-  bestFeature?: { type: string; count: number; days: number };
-}
-
-interface RawFeedItem {
-  type: 'post' | 'trending';
-  data: RawFeedPost | RawTrendingEvent;
-}
 
 export default function FeedPage() {
   const { user } = useAuth();
@@ -85,84 +36,7 @@ export default function FeedPage() {
     async function loadFeed() {
       setFeedLoading(true);
       try {
-        const feedRes = await getFeed({ limit: 20 });
-        const apiFeed = feedRes.data || feedRes || [];
-        const mappedFeed: FeedItem[] = apiFeed.map((item: RawFeedItem): FeedItem | null => {
-          if (item.type === 'post') {
-            if (!user) return null;
-            const p = item.data as RawFeedPost;
-            if (!p.authorId) return null; // Skip posts with deleted authors
-
-            return {
-              type: 'post',
-              data: {
-                id: p._id,
-                userId: p.authorId?._id || 'deleted',
-                content: p.content || '',
-                imageUrl: p.image,
-                timestamp: new Date(p.createdAt),
-                likes: p.likes?.length || 0,
-                likedByMe: user ? !!p.likes?.includes(user.id) : false,
-                eventId: p.eventId?._id || '',
-                eventTitle: p.eventId?.title || 'Unknown Event',
-                eventImage: p.eventId?.image || '',
-                author: {
-                  id: p.authorId?._id || 'deleted',
-                  name: p.authorId?.name || 'Deleted User',
-                  username: p.authorId?.username || 'deleted',
-                  avatarUrl: p.authorId?.profilePicture,
-                  role: (p.authorId?.role as 'volunteer' | 'manager' | 'admin') || 'volunteer'
-                },
-                comments: (p.comments || [])
-                  .filter((c) => c.authorId)
-                  .map((c) => ({
-                    id: c._id,
-                    userId: c.authorId!._id || 'unknown',
-                    content: c.content,
-                    timestamp: new Date(c.createdAt),
-                    author: {
-                      id: c.authorId!._id || 'unknown',
-                      name: c.authorId!.name || 'Unknown',
-                      username: c.authorId!.username,
-                      avatarUrl: c.authorId!.profilePicture,
-                      role: (c.authorId!.role as 'volunteer' | 'manager' | 'admin') || 'volunteer'
-                    }
-                  })),
-                commentCount: p.commentCount || 0
-              }
-            };
-          } else if (item.type === 'trending') {
-            const e = item.data as RawTrendingEvent;
-            let reason = 'Recommended for you';
-            if (e.bestFeature && e.bestFeature.count > 0) {
-              const { type, count, days } = e.bestFeature;
-              const timeStr = `${days} days`;
-              switch (type) {
-                case 'rapid_growth': reason = `${count} members joined in ${timeStr}`; break;
-                case 'active_community': reason = `${count} new posts in ${timeStr}`; break;
-                case 'hot_discussion': reason = `${count} new comments in ${timeStr}`; break;
-                default: reason = 'Trending now in your community';
-              }
-            }
-            return {
-              type: 'trending',
-              data: {
-                id: e._id,
-                title: e.title,
-                image: e.image,
-                date: formatEventDate(e.startAt || ''),
-                location: e.location,
-                membersCount: e.currentMembers || 0,
-                tags: e.tags || [],
-                description: e.description,
-                isTrending: true,
-                trendingReason: reason
-              }
-            };
-          }
-          return null;
-        }).filter((item: FeedItem | null): item is FeedItem => item !== null);
-        setFeedItems(mappedFeed);
+        setFeedItems(await getFeed({ limit: 20 }, user?.id));
       } catch (err) {
         console.error("Failed to load feed", err);
         toast.error("Failed to load feed data");
@@ -227,9 +101,9 @@ export default function FeedPage() {
       return;
     }
     try {
-      const res = await createComment(postId, { content });
+      const commentId = await createComment(postId, content);
       const newComment = {
-        id: res.data?._id || `temp-${Date.now()}`,
+        id: commentId || `temp-${Date.now()}`,
         userId: user.id,
         content: content,
         timestamp: new Date(),
