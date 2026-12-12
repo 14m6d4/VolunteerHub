@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { asc, eq, like, notLike } from 'drizzle-orm';
 import { db } from '../db/client.ts';
-import { events, posts, users } from '../db/schema.ts';
+import { events, posts, registrations, users } from '../db/schema.ts';
 import { hashPassword } from '../utils/password.util.ts';
 import { DEMO_EMAIL_DOMAIN } from '../utils/demo.util.ts';
 import { check, report, cleanup, stamp } from './lib/harness.ts';
@@ -51,6 +51,10 @@ await check('a fresh seed gives each of the 13 demo events its own stored cover 
     assert.match(image, /^\/uploads\/[^/]+\.webp$/);
     assert.ok(files.has(path.basename(image)), `${image} is in the uploads folder`);
   }
+});
+
+await check('the seed never writes the unused cancelled registration status', async () => {
+  assert.deepEqual(await db.select().from(registrations).where(eq(registrations.status, 'cancelled')), []);
 });
 
 await check('--covers restores missing demo covers on a fresh volume, touches nothing else, and can run again', async () => {

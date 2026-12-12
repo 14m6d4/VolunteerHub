@@ -161,14 +161,13 @@ const seedAll = () => db.transaction(async (tx) => {
   })) ).returning();
 
   // Registrations: every volunteer joins a few events; the list below is (event index, volunteer index, status).
-  const regs: [number, number, 'pending' | 'approved' | 'rejected' | 'cancelled' | 'completed'][] = [];
+  const regs: [number, number, 'pending' | 'approved' | 'rejected' | 'completed'][] = [];
   for (let v = 0; v < volunteers.length; v++) {
     regs.push([v % 4, v, v % 5 === 4 ? 'pending' : 'approved']);
     regs.push([(v + 1) % 4, v, v % 6 === 5 ? 'rejected' : 'approved']);
   }
   for (let v = 0; v < 6; v++) regs.push([7, v, 'completed']);
   for (let v = 0; v < volunteers.length; v++) regs.push([8 + (v % 5), v, 'approved']);
-  regs.push([6, 0, 'cancelled']);
   const regRows = regs.map(([e, v, status]) => ({
       eventId: eventRows[e]!.id, volunteerId: volunteers[v]!.id, status,
       completedAt: status === 'completed' ? from(-19) : null,
