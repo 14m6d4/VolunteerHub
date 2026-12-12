@@ -15,13 +15,13 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { asc, eq, like, notLike } from 'drizzle-orm';
-import { closeDb, db } from '../db/client.ts';
+import { db } from '../db/client.ts';
 import { events, posts, users } from '../db/schema.ts';
 import { hashPassword } from '../utils/password.util.ts';
 import { DEMO_EMAIL_DOMAIN } from '../utils/demo.util.ts';
+import { check, report, cleanup, stamp } from './lib/harness.ts';
 
 const dir = await mkdtemp(path.join(tmpdir(), 'vh-seed-'));
-const stamp = Date.now();
 
 const seed = (args: string[], env: Record<string, string> = {}) => {
   const run = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/seed.ts', ...args], {
@@ -37,17 +37,6 @@ const demoEvents = async () => (await db.select({ event: events }).from(events)
   .where(like(users.email, `%@${DEMO_EMAIL_DOMAIN}`))
   .orderBy(asc(events.id))).map((r) => r.event);
 const stored = async () => new Set(await readdir(dir));
-
-const out: string[] = [];
-const check = async (name: string, fn: () => Promise<void>) => {
-  try {
-    await fn();
-    out.push(`  PASS  ${name}`);
-  } catch (e) {
-    out.push(`  FAIL  ${name}: ${(e as Error).message}`);
-    process.exitCode = 1;
-  }
-};
 
 let covers = new Map<string, string>();
 
@@ -143,9 +132,7 @@ await check('--reset-demo restores the demo dataset, twice in a row, and leaves 
   }
 });
 
-out.forEach((line) => console.log(line));
-console.log(process.exitCode ? 'SEED CHECK FAILED' : 'SEED CHECK PASSED');
+report('SEED CHECK');
 
-await db.delete(users).where(like(users.username, `zz\\_seed\\_${stamp}%`));
 await rm(dir, { recursive: true, force: true });
-await closeDb();
+await cleanup();

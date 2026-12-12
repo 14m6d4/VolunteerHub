@@ -7,24 +7,9 @@
  * Run with: npm run check:observability
  */
 import assert from 'node:assert/strict';
-import app from '../app.ts';
-import { closeDb } from '../db/client.ts';
+import { startApp, check, report, cleanup } from './lib/harness.ts';
 
-const server = app.listen(0);
-await new Promise((r) => server.once('listening', r));
-const { port } = server.address() as { port: number };
-const base = `http://127.0.0.1:${port}`;
-
-const results: string[] = [];
-const check = async (name: string, fn: () => Promise<void>) => {
-    try {
-        await fn();
-        results.push(`  PASS  ${name}`);
-    } catch (err) {
-        results.push(`  FAIL  ${name}: ${(err as Error).message}`);
-        process.exitCode = 1;
-    }
-};
+const { base } = await startApp();
 
 const metrics = async () => (await fetch(`${base}/metrics`)).text();
 
@@ -87,7 +72,5 @@ await check('metrics refuse a request that came through a proxy', async () => {
     assert.ok(!(await res.text()).includes('process_cpu'));
 });
 
-console.log(results.join('\n'));
-console.log(process.exitCode ? '\nOBSERVABILITY CHECK FAILED' : '\nOBSERVABILITY CHECK PASSED');
-server.close();
-await closeDb();
+report('OBSERVABILITY CHECK');
+await cleanup({ users: false });
